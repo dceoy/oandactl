@@ -662,32 +662,29 @@ func newLimiter(rps float64, burst int) *limiter {
 	return &limiter{rate: rps, burst: float64(burst), tokens: float64(burst), last: time.Now()}
 }
 
-// wait reserves one token, sleeping until it is available. A canceled
-// context reserves nothing, and a wait canceled midway returns its
-// reservation so that abandoned calls do not delay later ones.
+// wait takes one token, sleeping until one is available. Capacity is checked
+// and taken under the lock each time the caller wakes, and nothing is
+// reserved while sleeping, so a canceled wait never holds capacity and never
+// shifts the schedule of other waiters.
 func (l *limiter) wait(ctx context.Context) error {
 	if err := ctx.Err(); err != nil || l == nil {
 		return err
 	}
-	l.mu.Lock()
-	l.refill(time.Now())
-	l.tokens--
-	var wait time.Duration
-	if l.tokens < 0 {
-		wait = time.Duration(-l.tokens / l.rate * float64(time.Second))
-	}
-	l.mu.Unlock()
-	if wait == 0 {
-		return nil
-	}
-	if err := sleep(ctx, wait); err != nil {
+	for {
 		l.mu.Lock()
 		l.refill(time.Now())
-		l.tokens = min(l.tokens+1, l.burst)
+		if l.tokens >= 1 {
+			l.tokens--
+			l.mu.Unlock()
+			return nil
+		}
+		// Round up so that the wake-up is never early.
+		wait := time.Duration((1-l.tokens)/l.rate*float64(time.Second)) + 1
 		l.mu.Unlock()
-		return err
+		if err := sleep(ctx, wait); err != nil {
+			return err
+		}
 	}
-	return nil
 }
 
 func (l *limiter) refill(now time.Time) {

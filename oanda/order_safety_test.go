@@ -90,6 +90,10 @@ func TestGtdTimeFormat(t *testing.T) {
 		{"2026-12-31T00:00:00Z", true},
 		{"2026-12-31T00:00:00.123456789Z", true},
 		{"2026-12-31T09:00:00+09:00", true},
+		{"2026-12-31T09:00:00.5-05:30", true},
+		{"2030-01-02T12:00:00+09:60", false},
+		{"2030-01-02T12:00:00+24:00", false},
+		{"2030-01-02T12:00:00-23:59", true},
 	} {
 		o := NewLimitOrder("EUR_USD", "1", "1.2")
 		o.TimeInForce, o.GtdTime = GTD, tc.value
@@ -146,6 +150,37 @@ func TestLimiterCancellationReservesNothing(t *testing.T) {
 	lim = &limiter{rate: 100, burst: 1, tokens: -5, last: time.Now()}
 	if err := lim.wait(context.Background()); err != nil {
 		t.Fatalf("throttled wait = %v", err)
+	}
+}
+
+func TestLimiterCanceledWaiterDoesNotShiftOthers(t *testing.T) {
+	// 20 tokens/s with burst 1 spaces releases 50ms apart. A waiter that is
+	// canceled while others queue must not let two of them leave together.
+	lim := newLimiter(20, 1)
+	if err := lim.wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctxA, cancelA := context.WithCancel(context.Background())
+	errA := make(chan error, 1)
+	go func() { errA <- lim.wait(ctxA) }()
+	time.Sleep(5 * time.Millisecond) // A queues first, B after it
+	released := make(chan time.Time, 2)
+	waiter := func() {
+		if err := lim.wait(context.Background()); err != nil {
+			t.Error(err)
+		}
+		released <- time.Now()
+	}
+	go waiter()
+	time.Sleep(5 * time.Millisecond)
+	cancelA()
+	if err := <-errA; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled waiter = %v", err)
+	}
+	go waiter()
+	first, second := <-released, <-released
+	if gap := second.Sub(first).Abs(); gap < 25*time.Millisecond {
+		t.Errorf("two waiters left %v apart despite burst 1 at 20/s", gap)
 	}
 }
 

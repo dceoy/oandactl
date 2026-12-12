@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // OrderRequest is the body of an order creation or replacement. It is the
@@ -87,7 +86,7 @@ func validateDateTime(field string, v DateTime) error {
 	if v == "" {
 		return nil
 	}
-	if _, err := time.Parse(time.RFC3339Nano, string(v)); err != nil {
+	if _, err := ParseDateTime(string(v)); err != nil {
 		return invalid(field, "%q is not an RFC 3339 timestamp such as 2024-01-02T15:04:05Z", v)
 	}
 	return nil

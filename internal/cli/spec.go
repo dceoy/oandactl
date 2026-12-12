@@ -150,7 +150,7 @@ func (p Param) convert(raw any) (any, error) {
 		}
 		v = d
 	case TTime:
-		t, err := time.Parse(time.RFC3339Nano, s)
+		t, err := oanda.ParseDateTime(s)
 		if err != nil {
 			return nil, fail("expected an RFC 3339 timestamp such as 2024-01-02T15:04:05Z")
 		}

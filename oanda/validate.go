@@ -1,6 +1,7 @@
 package oanda
 
 import (
+	"errors"
 	"net/url"
 	"regexp"
 	"slices"
@@ -17,7 +18,23 @@ var (
 	reDecimal       = regexp.MustCompile(`^-?[0-9]{1,20}(?:\.[0-9]{1,20})?$`)
 	reTxType        = regexp.MustCompile(`^[A-Z_]{1,64}$`)
 	reCandleSpec    = regexp.MustCompile(`^[A-Z0-9]{1,20}_[A-Z0-9]{1,20}:[A-Z0-9]{1,3}:[MBA]{1,3}$`)
+	reUTCOffset     = regexp.MustCompile(`(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$`)
 )
+
+// ParseDateTime parses an RFC 3339 timestamp, with optional fractional
+// seconds, strictly. Unlike time.Parse it refuses a numeric UTC offset whose
+// hours exceed 23 or minutes exceed 59 (RFC 3339 section 5.6), so a malformed
+// offset cannot be hidden by converting the time to UTC.
+func ParseDateTime(s string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !reUTCOffset.MatchString(s) {
+		return time.Time{}, errors.New("invalid UTC offset")
+	}
+	return t, nil
+}
 
 // ValidateAccountID checks that id is a plausible OANDA account ID
 // (e.g. "101-004-1234567-001").
