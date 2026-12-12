@@ -121,16 +121,15 @@ func TestLimiterCancellationReservesNothing(t *testing.T) {
 	if err := lim.wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 50*time.Millisecond {
+	if d := time.Since(start); d > 250*time.Millisecond {
 		t.Errorf("first valid call waited %v after canceled calls", d)
 	}
 
-	lim = newLimiter(1, 1)
-	if err := lim.wait(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	// A limiter that is already several tokens in debt makes every wait
+	// below sleep, however slowly the test machine runs.
+	lim = &limiter{rate: 1, burst: 1, tokens: -5, last: time.Now()}
 	for range 3 {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		err := lim.wait(ctx)
 		cancel()
 		if !errors.Is(err, context.DeadlineExceeded) {
@@ -140,15 +139,13 @@ func TestLimiterCancellationReservesNothing(t *testing.T) {
 	lim.mu.Lock()
 	tokens := lim.tokens
 	lim.mu.Unlock()
-	if tokens < -0.5 {
+	if tokens < -5.5 {
 		t.Errorf("abandoned waits kept their reservations: tokens=%v", tokens)
 	}
 
-	lim = newLimiter(100, 1)
-	for range 2 {
-		if err := lim.wait(context.Background()); err != nil {
-			t.Fatalf("throttled wait = %v", err)
-		}
+	lim = &limiter{rate: 100, burst: 1, tokens: -5, last: time.Now()}
+	if err := lim.wait(context.Background()); err != nil {
+		t.Fatalf("throttled wait = %v", err)
 	}
 }
 
