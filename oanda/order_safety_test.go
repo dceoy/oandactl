@@ -94,6 +94,11 @@ func TestGtdTimeFormat(t *testing.T) {
 		{"2030-01-02T12:00:00+09:60", false},
 		{"2030-01-02T12:00:00+24:00", false},
 		{"2030-01-02T12:00:00-23:59", true},
+		{"2030-01-02T9:00:00Z", false},
+		{"2030-01-02T12:00:00,5Z", false},
+		{"2030-01-02T12:00:00.Z", false},
+		{"2030-02-30T12:00:00Z", false},
+		{"2030-01-02t12:00:00z", false},
 	} {
 		o := NewLimitOrder("EUR_USD", "1", "1.2")
 		o.TimeInForce, o.GtdTime = GTD, tc.value

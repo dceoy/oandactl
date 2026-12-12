@@ -18,22 +18,18 @@ var (
 	reDecimal       = regexp.MustCompile(`^-?[0-9]{1,20}(?:\.[0-9]{1,20})?$`)
 	reTxType        = regexp.MustCompile(`^[A-Z_]{1,64}$`)
 	reCandleSpec    = regexp.MustCompile(`^[A-Z0-9]{1,20}_[A-Z0-9]{1,20}:[A-Z0-9]{1,3}:[MBA]{1,3}$`)
-	reUTCOffset     = regexp.MustCompile(`(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$`)
+	reDateTime      = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$`)
 )
 
 // ParseDateTime parses an RFC 3339 timestamp, with optional fractional
-// seconds, strictly. Unlike time.Parse it refuses a numeric UTC offset whose
-// hours exceed 23 or minutes exceed 59 (RFC 3339 section 5.6), so a malformed
-// offset cannot be hidden by converting the time to UTC.
+// seconds, strictly. time.Parse also accepts forms that RFC 3339 section 5.6
+// forbids, such as a one-digit hour, a comma before the fraction or an offset
+// of +09:60; those are refused here before the time can be normalized to UTC.
 func ParseDateTime(s string) (time.Time, error) {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return time.Time{}, err
+	if !reDateTime.MatchString(s) {
+		return time.Time{}, errors.New("not an RFC 3339 timestamp")
 	}
-	if !reUTCOffset.MatchString(s) {
-		return time.Time{}, errors.New("invalid UTC offset")
-	}
-	return t, nil
+	return time.Parse(time.RFC3339Nano, s)
 }
 
 // ValidateAccountID checks that id is a plausible OANDA account ID

@@ -69,7 +69,7 @@ func TestTradeCloseUnits(t *testing.T) {
 func TestEntryOrderGtdTimeAndTimeInForce(t *testing.T) {
 	h := newHarness(t, okJSON(`{}`))
 	base := []string{"order", "limit", "--instrument", "EUR_USD", "--units", "1", "--price", "1.2", "--time-in-force", "GTD"}
-	for _, bad := range []string{"tomorrow", "2026-12-31", "", "2030-01-02T12:00:00+09:60", "2030-01-02T12:00:00+24:00"} {
+	for _, bad := range []string{"tomorrow", "2026-12-31", "", "2030-01-02T12:00:00+09:60", "2030-01-02T12:00:00+24:00", "2030-01-02T9:00:00Z", "2030-01-02T12:00:00,5Z"} {
 		if code := h.run(append(base, "--gtd-time", bad, "--dry-run")...); code != ExitUsage {
 			t.Errorf("--gtd-time %q: exit %d", bad, code)
 		}
