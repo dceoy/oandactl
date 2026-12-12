@@ -1,12 +1,17 @@
 package oanda
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // OrderRequest is the body of an order creation or replacement. It is the
@@ -54,6 +59,39 @@ func NewMarketIfTouchedOrder(instrument string, units, price Decimal) *OrderRequ
 	return &OrderRequest{Type: OrderTypeMarketIfTouched, Instrument: instrument, Units: units, Price: price, TimeInForce: GTC, PositionFill: PositionFillDefault}
 }
 
+// TimeInForcesFor returns the time-in-force values that an order request of
+// type t accepts, following the OANDA order request schemas. It returns nil
+// for types that cannot be created.
+func TimeInForcesFor(t OrderType) []TimeInForce {
+	switch t {
+	case OrderTypeMarket:
+		return []TimeInForce{FOK, IOC}
+	case OrderTypeLimit, OrderTypeStop:
+		return []TimeInForce{GTC, GTD, GFD, FOK, IOC}
+	case OrderTypeMarketIfTouched, OrderTypeTakeProfit, OrderTypeStopLoss, OrderTypeGuaranteedStopLoss, OrderTypeTrailingStopLoss:
+		return []TimeInForce{GTC, GFD, GTD}
+	}
+	return nil
+}
+
+// IsEntryOrderType reports whether t opens or adds to a position (MARKET,
+// LIMIT, STOP or MARKET_IF_TOUCHED) and therefore carries units.
+func IsEntryOrderType(t OrderType) bool {
+	return t == OrderTypeMarket || t == OrderTypeLimit || t == OrderTypeStop || t == OrderTypeMarketIfTouched
+}
+
+// validateDateTime checks that a request timestamp is RFC 3339, the format
+// the client asks OANDA to use.
+func validateDateTime(field string, v DateTime) error {
+	if v == "" {
+		return nil
+	}
+	if _, err := ParseDateTime(string(v)); err != nil {
+		return invalid(field, "%q is not an RFC 3339 timestamp such as 2024-01-02T15:04:05Z", v)
+	}
+	return nil
+}
+
 // Validate performs client-side checks of the order request.
 func (o *OrderRequest) Validate() error {
 	if o == nil {
@@ -62,8 +100,7 @@ func (o *OrderRequest) Validate() error {
 	if !slices.Contains(OrderTypes, o.Type) {
 		return invalid("order type", "%q is not a creatable order type", o.Type)
 	}
-	entry := o.Type == OrderTypeMarket || o.Type == OrderTypeLimit || o.Type == OrderTypeStop || o.Type == OrderTypeMarketIfTouched
-	if entry {
+	if IsEntryOrderType(o.Type) {
 		if err := ValidateInstrument(o.Instrument); err != nil {
 			return err
 		}
@@ -83,7 +120,7 @@ func (o *OrderRequest) Validate() error {
 			}
 		}
 	}
-	needsPrice := o.Type == OrderTypeLimit || o.Type == OrderTypeStop || o.Type == OrderTypeMarketIfTouched
+	needsPrice := o.Type == OrderTypeLimit || o.Type == OrderTypeStop || o.Type == OrderTypeMarketIfTouched || o.Type == OrderTypeTakeProfit
 	if needsPrice && o.Price == "" {
 		return invalid("price", "required for %s orders", o.Type)
 	}
@@ -103,11 +140,14 @@ func (o *OrderRequest) Validate() error {
 	if err := validateEnum("timeInForce", o.TimeInForce, TimeInForces); err != nil {
 		return err
 	}
-	if o.Type == OrderTypeMarket && o.TimeInForce != "" && o.TimeInForce != FOK && o.TimeInForce != IOC {
-		return invalid("timeInForce", "MARKET orders accept only FOK or IOC")
+	if allowed := TimeInForcesFor(o.Type); o.TimeInForce != "" && !slices.Contains(allowed, o.TimeInForce) {
+		return invalid("timeInForce", "%s orders accept only %s", o.Type, joinWith(allowed, ", "))
 	}
 	if o.TimeInForce == GTD && o.GtdTime == "" {
 		return invalid("gtdTime", "required when timeInForce is GTD")
+	}
+	if err := validateDateTime("gtdTime", o.GtdTime); err != nil {
+		return err
 	}
 	if err := validateEnum("positionFill", o.PositionFill, PositionFills); err != nil {
 		return err
@@ -116,17 +156,17 @@ func (o *OrderRequest) Validate() error {
 		return err
 	}
 	if d := o.TakeProfitOnFill; d != nil {
-		if err := validateDependent("takeProfitOnFill", d.Price, "", d.TimeInForce); err != nil {
+		if err := validateDependent("takeProfitOnFill", d.Price, "", d.TimeInForce, d.GtdTime); err != nil {
 			return err
 		}
 	}
 	if d := o.StopLossOnFill; d != nil {
-		if err := validateDependent("stopLossOnFill", d.Price, d.Distance, d.TimeInForce); err != nil {
+		if err := validateDependent("stopLossOnFill", d.Price, d.Distance, d.TimeInForce, d.GtdTime); err != nil {
 			return err
 		}
 	}
 	if d := o.GuaranteedStopLossOnFill; d != nil {
-		if err := validateDependent("guaranteedStopLossOnFill", d.Price, d.Distance, d.TimeInForce); err != nil {
+		if err := validateDependent("guaranteedStopLossOnFill", d.Price, d.Distance, d.TimeInForce, d.GtdTime); err != nil {
 			return err
 		}
 	}
@@ -134,14 +174,14 @@ func (o *OrderRequest) Validate() error {
 		if d.Distance == "" {
 			return invalid("trailingStopLossOnFill.distance", "required")
 		}
-		if err := validateDependent("trailingStopLossOnFill", "", d.Distance, d.TimeInForce); err != nil {
+		if err := validateDependent("trailingStopLossOnFill", "", d.Distance, d.TimeInForce, d.GtdTime); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateDependent(field string, price, distance Decimal, tif TimeInForce) error {
+func validateDependent(field string, price, distance Decimal, tif TimeInForce, gtdTime DateTime) error {
 	if price != "" && distance != "" {
 		return invalid(field, "set either price or distance, not both")
 	}
@@ -161,7 +201,7 @@ func validateDependent(field string, price, distance Decimal, tif TimeInForce) e
 	if tif != "" && tif != GTC && tif != GTD && tif != GFD {
 		return invalid(field+".timeInForce", "must be GTC, GTD or GFD")
 	}
-	return nil
+	return validateDateTime(field+".gtdTime", gtdTime)
 }
 
 // OrdersParams are the query parameters of ListOrders.
@@ -228,16 +268,61 @@ func (c *Client) CreateOrderRaw(ctx context.Context, accountID string, order jso
 }
 
 func validateRawOrder(order json.RawMessage) error {
-	var head struct {
-		Type OrderType `json:"type"`
+	fields, err := DecodeRawObject(order)
+	if err != nil {
+		return invalid("order", "%v", err)
 	}
-	if err := json.Unmarshal(order, &head); err != nil {
-		return invalid("order", "must be a JSON object: %v", err)
+	var typ OrderType
+	if v, ok := fields["type"]; ok {
+		if err := json.Unmarshal(v, &typ); err != nil {
+			return invalid("order type", "must be a string")
+		}
 	}
-	if !slices.Contains(OrderTypes, head.Type) {
-		return invalid("order type", "%q is not a creatable order type", head.Type)
+	if !slices.Contains(OrderTypes, typ) {
+		return invalid("order type", "%q is not a creatable order type", typ)
 	}
 	return nil
+}
+
+// DecodeRawObject splits a JSON object into its top-level fields, matching
+// keys exactly. Because encoding/json matches struct fields case-insensitively
+// and lets the last duplicate win, an object with a repeated key, or with keys
+// that differ only in case (such as "units" and "Units"), is ambiguous and is
+// rejected, so that a check reads the same value that is sent.
+func DecodeRawObject(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, errors.New("must be a JSON object")
+	}
+	fields := map[string]json.RawMessage{}
+	folded := map[string]string{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, fmt.Errorf("must be a JSON object: %w", err)
+		}
+		key, _ := tok.(string) // object keys are always strings
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, fmt.Errorf("must be a JSON object: %w", err)
+		}
+		if _, dup := fields[key]; dup {
+			return nil, fmt.Errorf("duplicate key %q", key)
+		}
+		lk := strings.ToLower(key)
+		if other, ok := folded[lk]; ok {
+			return nil, fmt.Errorf("ambiguous keys %q and %q differ only in case", other, key)
+		}
+		folded[lk] = key
+		fields[key] = v
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, fmt.Errorf("must be a JSON object: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("must be a single JSON object")
+	}
+	return fields, nil
 }
 
 // ListOrders lists orders of an account.

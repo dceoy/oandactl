@@ -90,22 +90,22 @@ func (r TradeOrdersRequest) validate() error {
 		return invalid("trade orders", "nothing to create, replace or cancel")
 	}
 	if d := r.TakeProfit; d != nil {
-		if err := validateDependent("takeProfit", d.Price, "", d.TimeInForce); err != nil {
+		if err := validateDependent("takeProfit", d.Price, "", d.TimeInForce, d.GtdTime); err != nil {
 			return err
 		}
 	}
 	if d := r.StopLoss; d != nil {
-		if err := validateDependent("stopLoss", d.Price, d.Distance, d.TimeInForce); err != nil {
+		if err := validateDependent("stopLoss", d.Price, d.Distance, d.TimeInForce, d.GtdTime); err != nil {
 			return err
 		}
 	}
 	if d := r.GuaranteedStopLoss; d != nil {
-		if err := validateDependent("guaranteedStopLoss", d.Price, d.Distance, d.TimeInForce); err != nil {
+		if err := validateDependent("guaranteedStopLoss", d.Price, d.Distance, d.TimeInForce, d.GtdTime); err != nil {
 			return err
 		}
 	}
 	if d := r.TrailingStopLoss; d != nil {
-		if err := validateDependent("trailingStopLoss", "", d.Distance, d.TimeInForce); err != nil {
+		if err := validateDependent("trailingStopLoss", "", d.Distance, d.TimeInForce, d.GtdTime); err != nil {
 			return err
 		}
 	}

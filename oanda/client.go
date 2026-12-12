@@ -23,7 +23,7 @@ import (
 )
 
 // Version is the SDK version reported in the User-Agent header.
-var Version = "0.1.0"
+var Version = "0.2.1"
 
 // Environment selects an OANDA trading environment.
 type Environment string
@@ -546,10 +546,11 @@ func (c *Client) do(ctx context.Context, r *request, out any) error {
 			return apiErr
 		}
 		if out != nil {
-			if len(bytes.TrimSpace(body)) > 0 {
-				if err := json.Unmarshal(body, out); err != nil {
-					return fmt.Errorf("oanda: decode response: %w", err)
-				}
+			if len(bytes.TrimSpace(body)) == 0 {
+				return errors.New("oanda: decode response: empty body where JSON was expected")
+			}
+			if err := json.Unmarshal(body, out); err != nil {
+				return fmt.Errorf("oanda: decode response: %w", err)
 			}
 			if m, ok := out.(metaSetter); ok {
 				m.setMeta(resp.StatusCode, requestID, body)
@@ -661,25 +662,32 @@ func newLimiter(rps float64, burst int) *limiter {
 	return &limiter{rate: rps, burst: float64(burst), tokens: float64(burst), last: time.Now()}
 }
 
+// wait takes one token, sleeping until one is available. Capacity is checked
+// and taken under the lock each time the caller wakes, and nothing is
+// reserved while sleeping, so a canceled wait never holds capacity and never
+// shifts the schedule of other waiters.
 func (l *limiter) wait(ctx context.Context) error {
-	if l == nil {
-		return ctx.Err()
+	if err := ctx.Err(); err != nil || l == nil {
+		return err
 	}
-	l.mu.Lock()
-	now := time.Now()
-	l.tokens += now.Sub(l.last).Seconds() * l.rate
-	if l.tokens > l.burst {
-		l.tokens = l.burst
+	for {
+		l.mu.Lock()
+		l.refill(time.Now())
+		if l.tokens >= 1 {
+			l.tokens--
+			l.mu.Unlock()
+			return nil
+		}
+		// Round up so that the wake-up is never early.
+		wait := time.Duration((1-l.tokens)/l.rate*float64(time.Second)) + 1
+		l.mu.Unlock()
+		if err := sleep(ctx, wait); err != nil {
+			return err
+		}
 	}
+}
+
+func (l *limiter) refill(now time.Time) {
+	l.tokens = min(l.tokens+now.Sub(l.last).Seconds()*l.rate, l.burst)
 	l.last = now
-	l.tokens--
-	var wait time.Duration
-	if l.tokens < 0 {
-		wait = time.Duration(-l.tokens / l.rate * float64(time.Second))
-	}
-	l.mu.Unlock()
-	if wait == 0 {
-		return ctx.Err()
-	}
-	return sleep(ctx, wait)
 }

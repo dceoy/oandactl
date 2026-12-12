@@ -84,7 +84,7 @@ func TestDependentOrderConstraints(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateDependent("example", tc.price, tc.dist, tc.tif)
+			err := validateDependent("example", tc.price, tc.dist, tc.tif, "")
 			if (err == nil) != tc.valid {
 				t.Errorf("unexpected result: %v", err)
 			}

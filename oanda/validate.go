@@ -1,6 +1,7 @@
 package oanda
 
 import (
+	"errors"
 	"net/url"
 	"regexp"
 	"slices"
@@ -17,7 +18,19 @@ var (
 	reDecimal       = regexp.MustCompile(`^-?[0-9]{1,20}(?:\.[0-9]{1,20})?$`)
 	reTxType        = regexp.MustCompile(`^[A-Z_]{1,64}$`)
 	reCandleSpec    = regexp.MustCompile(`^[A-Z0-9]{1,20}_[A-Z0-9]{1,20}:[A-Z0-9]{1,3}:[MBA]{1,3}$`)
+	reDateTime      = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$`)
 )
+
+// ParseDateTime parses an RFC 3339 timestamp, with optional fractional
+// seconds, strictly. time.Parse also accepts forms that RFC 3339 section 5.6
+// forbids, such as a one-digit hour, a comma before the fraction or an offset
+// of +09:60; those are refused here before the time can be normalized to UTC.
+func ParseDateTime(s string) (time.Time, error) {
+	if !reDateTime.MatchString(s) {
+		return time.Time{}, errors.New("not an RFC 3339 timestamp")
+	}
+	return time.Parse(time.RFC3339Nano, s)
+}
 
 // ValidateAccountID checks that id is a plausible OANDA account ID
 // (e.g. "101-004-1234567-001").
@@ -140,10 +153,12 @@ func accountPath(accountID string, rest ...string) (string, error) {
 	return p, nil
 }
 
-func joinStrings[T ~string](list []T) string {
+func joinStrings[T ~string](list []T) string { return joinWith(list, ",") }
+
+func joinWith[T ~string](list []T, sep string) string {
 	s := make([]string, len(list))
 	for i, v := range list {
 		s[i] = string(v)
 	}
-	return strings.Join(s, ",")
+	return strings.Join(s, sep)
 }

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/dceoy/oandactl/oanda"
 )
@@ -59,9 +61,9 @@ var (
 )
 
 func entryParams(kind oanda.OrderType) []Param {
-	tif := Param{Name: "time-in-force", Type: TString, Desc: "Time in force (default GTC)", Enum: strs(oanda.TimeInForces)}
+	tif := Param{Name: "time-in-force", Type: TString, Desc: "Time in force (default GTC)", Enum: strs(oanda.TimeInForcesFor(kind))}
 	if kind == oanda.OrderTypeMarket {
-		tif = Param{Name: "time-in-force", Type: TString, Desc: "Time in force (default FOK)", Enum: []string{"FOK", "IOC"}}
+		tif.Desc = "Time in force (default FOK)"
 	}
 	ps := []Param{
 		pInstrument,
@@ -70,7 +72,7 @@ func entryParams(kind oanda.OrderType) []Param {
 	if kind != oanda.OrderTypeMarket {
 		ps = append(ps,
 			Param{Name: "price", Type: TString, Required: true, Desc: "Trigger price"},
-			Param{Name: "gtd-time", Type: TString, Desc: "Expiry time (RFC 3339) when time-in-force is GTD"},
+			Param{Name: "gtd-time", Type: TTime, Desc: "Expiry time (RFC 3339) when time-in-force is GTD"},
 			Param{Name: "trigger-condition", Type: TString, Desc: "Price component that triggers the order", Enum: strs(oanda.TriggerConditions)},
 		)
 	}
@@ -111,7 +113,9 @@ func buildEntryOrder(kind oanda.OrderType, a *Args) *oanda.OrderRequest {
 	if v := a.Str("position-fill"); v != "" {
 		o.PositionFill = oanda.OrderPositionFill(v)
 	}
-	o.GtdTime = oanda.DateTime(a.Str("gtd-time"))
+	if a.Has("gtd-time") {
+		o.GtdTime = oanda.DateTime(a.Time("gtd-time").UTC().Format(time.RFC3339Nano))
+	}
 	o.TriggerCondition = oanda.OrderTriggerCondition(a.Str("trigger-condition"))
 	o.PriceBound = oanda.Decimal(a.Str("price-bound"))
 	if v := a.Str("tp-price"); v != "" {
@@ -170,34 +174,46 @@ func precision(r *big.Rat) int {
 }
 
 // orderBody extracts the order object from --body / --body-file input and
-// applies policy checks.
+// applies policy checks. Keys are matched exactly and ambiguous objects are
+// refused, so the units checked are the units that will be sent.
 func (e *Env) orderBody(a *Args) (json.RawMessage, error) {
 	body := a.JSON("body")
 	if body == nil {
 		return nil, usagef("--body or --body-file is required")
 	}
-	var wrapper struct {
-		Order json.RawMessage `json:"order"`
+	fields, err := oanda.DecodeRawObject(body)
+	if err != nil {
+		return nil, usagef("invalid order request: %v", err)
 	}
-	// --body is already a validated JSON object, so a failed decode only means
-	// there is no wrapper; the order object check below reports real errors.
-	if json.Unmarshal(body, &wrapper) == nil && len(wrapper.Order) > 0 {
-		body = wrapper.Order
-	}
-	var head struct {
-		Units json.RawMessage `json:"units"`
-	}
-	if err := json.Unmarshal(body, &head); err != nil {
-		return nil, usagef("invalid order object: %v", err)
-	}
-	if len(head.Units) > 0 {
-		var units string
-		if json.Unmarshal(head.Units, &units) != nil {
-			units = string(head.Units)
+	if order, ok := fields["order"]; ok {
+		body = order
+		if fields, err = oanda.DecodeRawObject(body); err != nil {
+			return nil, usagef("invalid order object: %v", err)
 		}
-		if err := e.checkUnits(units); err != nil {
-			return nil, err
+	}
+	if e.Policy.MaxOrderUnits == nil {
+		return body, nil
+	}
+	raw, ok := fields["units"]
+	if !ok {
+		var typ oanda.OrderType
+		if t, ok := fields["type"]; ok {
+			_ = json.Unmarshal(t, &typ) // a non-string type is refused below as unverifiable
 		}
+		if typ == "" || oanda.IsEntryOrderType(typ) || !slices.Contains(oanda.OrderTypes, typ) {
+			return nil, &PolicyError{Msg: fmt.Sprintf("order has no units to check against %s; set \"units\" as a decimal string", EnvMaxOrderUnits)}
+		}
+		return body, nil
+	}
+	var units string
+	if json.Unmarshal(raw, &units) != nil {
+		units = string(raw)
+	}
+	if units == "" {
+		units = string(raw)
+	}
+	if err := e.checkUnits(units); err != nil {
+		return nil, err
 	}
 	return body, nil
 }
@@ -509,7 +525,11 @@ func Commands() []*Command {
 			Path: []string{"trade", "close"}, Summary: "Close a trade fully or partially", Account: true, Mutating: true,
 			Params: []Param{pTrade, {Name: "units", Type: TString, Default: "ALL", Desc: "Units to close (positive number) or ALL"}},
 			Run: func(ctx context.Context, e *Env, a *Args) (any, error) {
-				return e.Client.CloseTrade(ctx, e.AccountID, a.Str("trade"), oanda.Decimal(a.Str("units")))
+				units := a.Str("units")
+				if units == "" {
+					return nil, usagef("--units must not be empty; omit it to close the whole trade or pass ALL")
+				}
+				return e.Client.CloseTrade(ctx, e.AccountID, a.Str("trade"), oanda.Decimal(units))
 			},
 		},
 		{

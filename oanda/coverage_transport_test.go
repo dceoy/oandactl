@@ -154,7 +154,8 @@ func TestClientMalformedRepliesAndNetworkErrors(t *testing.T) {
 	}{
 		{"invalid JSON", `not json`, 200, true},
 		{"valid JSON", `{"accounts":[]}`, 200, false},
-		{"empty JSON", ``, 200, false},
+		{"empty body", ``, 200, true},
+		{"whitespace body", `   `, 200, true},
 		{"not found", `{"errorCode":"missing"}`, 404, true},
 		{"plain server error", `oops`, 500, true},
 	} {
