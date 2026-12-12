@@ -546,10 +546,11 @@ func (c *Client) do(ctx context.Context, r *request, out any) error {
 			return apiErr
 		}
 		if out != nil {
-			if len(bytes.TrimSpace(body)) > 0 {
-				if err := json.Unmarshal(body, out); err != nil {
-					return fmt.Errorf("oanda: decode response: %w", err)
-				}
+			if len(bytes.TrimSpace(body)) == 0 {
+				return errors.New("oanda: decode response: empty body where JSON was expected")
+			}
+			if err := json.Unmarshal(body, out); err != nil {
+				return fmt.Errorf("oanda: decode response: %w", err)
 			}
 			if m, ok := out.(metaSetter); ok {
 				m.setMeta(resp.StatusCode, requestID, body)
@@ -661,17 +662,15 @@ func newLimiter(rps float64, burst int) *limiter {
 	return &limiter{rate: rps, burst: float64(burst), tokens: float64(burst), last: time.Now()}
 }
 
+// wait reserves one token, sleeping until it is available. A canceled
+// context reserves nothing, and a wait canceled midway returns its
+// reservation so that abandoned calls do not delay later ones.
 func (l *limiter) wait(ctx context.Context) error {
-	if l == nil {
-		return ctx.Err()
+	if err := ctx.Err(); err != nil || l == nil {
+		return err
 	}
 	l.mu.Lock()
-	now := time.Now()
-	l.tokens += now.Sub(l.last).Seconds() * l.rate
-	if l.tokens > l.burst {
-		l.tokens = l.burst
-	}
-	l.last = now
+	l.refill(time.Now())
 	l.tokens--
 	var wait time.Duration
 	if l.tokens < 0 {
@@ -679,7 +678,19 @@ func (l *limiter) wait(ctx context.Context) error {
 	}
 	l.mu.Unlock()
 	if wait == 0 {
-		return ctx.Err()
+		return nil
 	}
-	return sleep(ctx, wait)
+	if err := sleep(ctx, wait); err != nil {
+		l.mu.Lock()
+		l.refill(time.Now())
+		l.tokens = min(l.tokens+1, l.burst)
+		l.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+func (l *limiter) refill(now time.Time) {
+	l.tokens = min(l.tokens+now.Sub(l.last).Seconds()*l.rate, l.burst)
+	l.last = now
 }

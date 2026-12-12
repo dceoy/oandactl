@@ -21,6 +21,8 @@ type PositionResponse struct {
 
 // ClosePositionRequest is the body of ClosePosition. Units are "ALL", "NONE"
 // or a positive decimal number; empty means "do not close this side".
+// ClosePosition sends an empty side as an explicit "NONE", because OANDA
+// treats an omitted side as "ALL".
 type ClosePositionRequest struct {
 	LongUnits             Decimal           `json:"longUnits,omitempty"`
 	LongClientExtensions  *ClientExtensions `json:"longClientExtensions,omitempty"`
@@ -96,6 +98,12 @@ func (c *Client) ClosePosition(ctx context.Context, accountID, instrument string
 	}
 	if err := req.validate(); err != nil {
 		return nil, err
+	}
+	if req.LongUnits == "" {
+		req.LongUnits = "NONE"
+	}
+	if req.ShortUnits == "" {
+		req.ShortUnits = "NONE"
 	}
 	out := new(TransactionResult)
 	return out, c.do(ctx, &request{method: http.MethodPut, path: p, body: req}, out)

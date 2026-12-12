@@ -140,10 +140,12 @@ func accountPath(accountID string, rest ...string) (string, error) {
 	return p, nil
 }
 
-func joinStrings[T ~string](list []T) string {
+func joinStrings[T ~string](list []T) string { return joinWith(list, ",") }
+
+func joinWith[T ~string](list []T, sep string) string {
 	s := make([]string, len(list))
 	for i, v := range list {
 		s[i] = string(v)
 	}
-	return strings.Join(s, ",")
+	return strings.Join(s, sep)
 }

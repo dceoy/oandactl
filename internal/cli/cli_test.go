@@ -188,7 +188,7 @@ func TestDryRunSendsNothing(t *testing.T) {
 			Body   json.RawMessage `json:"body"`
 		} `json:"request"`
 	}
-	if err := json.Unmarshal(h.stdout.Bytes(), &out); err != nil || !out.DryRun || out.Request.Method != "PUT" || string(out.Request.Body) != `{"longUnits":"ALL"}` {
+	if err := json.Unmarshal(h.stdout.Bytes(), &out); err != nil || !out.DryRun || out.Request.Method != "PUT" || string(out.Request.Body) != `{"longUnits":"ALL","shortUnits":"NONE"}` {
 		t.Errorf("stdout = %s", h.stdout.String())
 	}
 }
