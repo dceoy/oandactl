@@ -193,6 +193,7 @@ func TestRawOrderRejectsAmbiguousObjects(t *testing.T) {
 		{"bad key", `{1:2}`, false},
 		{"bad value", `{"type":}`, false},
 		{"truncated", `{"type":"MARKET"`, false},
+		{"mismatched close", `{"type":"MARKET"]`, false},
 		{"trailing data", `{"type":"MARKET"} {}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
