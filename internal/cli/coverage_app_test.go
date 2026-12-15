@@ -140,7 +140,7 @@ func TestCLIFileAndErrorBoundaryCases(t *testing.T) {
 	if x := a.writeJSON(json.RawMessage(`bad`)); x != ExitError {
 		t.Errorf("malformed json exit=%d", x)
 	}
-	if x := a.writeResult(func() {}); x != ExitError {
+	if x := a.writeJSON(func() {}); x != ExitError {
 		t.Errorf("unsupported value exit=%d", x)
 	}
 	if a.pretty() == false {

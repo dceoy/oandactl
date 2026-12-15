@@ -67,7 +67,7 @@ func (c *Client) StreamPricing(ctx context.Context, accountID string, params Pri
 	if err := validateInstruments(params.Instruments, true); err != nil {
 		return err
 	}
-	q := url.Values{"instruments": {joinStrings(params.Instruments)}}
+	q := url.Values{"instruments": {joinWith(params.Instruments, ",")}}
 	if params.NoSnapshot {
 		q.Set("snapshot", "false")
 	}

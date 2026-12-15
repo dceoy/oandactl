@@ -29,7 +29,7 @@ func TestMoreAppErrorAndFlagPaths(t *testing.T) {
 		t.Error("bad endpoint URL accepted")
 	}
 	a := h.app("")
-	if code := a.writeResult(make(chan int)); code != ExitError {
+	if code := a.writeJSON(make(chan int)); code != ExitError {
 		t.Errorf("marshal error result code %d", code)
 	}
 	if code := a.writeJSON(json.RawMessage(`{bad`)); code != ExitError {

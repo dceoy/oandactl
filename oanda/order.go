@@ -351,7 +351,7 @@ func listParams(ids []string, state, instrument string, count int, beforeID stri
 		}
 	}
 	if len(ids) > 0 {
-		q.Set("ids", joinStrings(ids))
+		q.Set("ids", joinWith(ids, ","))
 	}
 	if state != "" {
 		q.Set("state", state)

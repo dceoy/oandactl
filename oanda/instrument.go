@@ -72,25 +72,33 @@ func (p CandlesParams) values() (url.Values, error) {
 	if p.IncludeFirst != nil {
 		q.Set("includeFirst", strconv.FormatBool(*p.IncludeFirst))
 	}
-	if p.DailyAlignment != nil {
-		if *p.DailyAlignment < 0 || *p.DailyAlignment > 23 {
-			return nil, invalid("dailyAlignment", "must be between 0 and 23")
-		}
-		q.Set("dailyAlignment", strconv.Itoa(*p.DailyAlignment))
-	}
-	if p.AlignmentTimezone != "" {
-		if _, err := time.LoadLocation(p.AlignmentTimezone); err != nil || strings.ContainsAny(p.AlignmentTimezone, " \t") {
-			return nil, invalid("alignmentTimezone", "%q is not a known IANA time zone", p.AlignmentTimezone)
-		}
-		q.Set("alignmentTimezone", p.AlignmentTimezone)
-	}
-	if err := validateEnum("weeklyAlignment", p.WeeklyAlignment, WeeklyAlignments); err != nil {
+	if err := setAlignment(q, p.DailyAlignment, p.AlignmentTimezone, p.WeeklyAlignment); err != nil {
 		return nil, err
 	}
-	if p.WeeklyAlignment != "" {
-		q.Set("weeklyAlignment", string(p.WeeklyAlignment))
-	}
 	return q, nil
+}
+
+// setAlignment validates and sets the candle alignment query parameters.
+func setAlignment(q url.Values, daily *int, timezone string, weekly WeeklyAlignment) error {
+	if daily != nil {
+		if *daily < 0 || *daily > 23 {
+			return invalid("dailyAlignment", "must be between 0 and 23")
+		}
+		q.Set("dailyAlignment", strconv.Itoa(*daily))
+	}
+	if timezone != "" {
+		if _, err := time.LoadLocation(timezone); err != nil || strings.ContainsAny(timezone, " \t") {
+			return invalid("alignmentTimezone", "%q is not a known IANA time zone", timezone)
+		}
+		q.Set("alignmentTimezone", timezone)
+	}
+	if err := validateEnum("weeklyAlignment", weekly, WeeklyAlignments); err != nil {
+		return err
+	}
+	if weekly != "" {
+		q.Set("weeklyAlignment", string(weekly))
+	}
+	return nil
 }
 
 func validatePriceComponents(s string) error {
