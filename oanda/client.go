@@ -23,7 +23,7 @@ import (
 )
 
 // Version is the SDK version reported in the User-Agent header.
-var Version = "0.2.1"
+var Version = "0.2.2"
 
 // Environment selects an OANDA trading environment.
 type Environment string
