@@ -77,10 +77,13 @@ func TestDependentOrderConstraints(t *testing.T) {
 		tif         TimeInForce
 		valid       bool
 	}{
-		{"both", "1", "2", GTC, false}, {"empty", "", "", GTC, false},
-		{"bad price", "0", "", GTC, false}, {"bad distance", "", "0", GTC, false},
+		{"both", "1", "2", GTC, false},
+		{"empty", "", "", GTC, false},
+		{"bad price", "0", "", GTC, false},
+		{"bad distance", "", "0", GTC, false},
 		{"bad tif", "1", "", "BAD", false},
-		{"valid price", "1", "", GTC, true}, {"valid distance", "", "0.5", GFD, true},
+		{"valid price", "1", "", GTC, true},
+		{"valid distance", "", "0.5", GFD, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
