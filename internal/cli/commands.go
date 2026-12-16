@@ -38,6 +38,7 @@ var (
 	pAlignTZ      = Param{Name: "alignment-timezone", Type: TString, Desc: "IANA time zone for daily alignment, e.g. America/New_York"}
 	pWeeklyAlign  = Param{Name: "weekly-alignment", Type: TString, Desc: "Day of week used for weekly alignment", Enum: strs(oanda.WeeklyAlignments)}
 	pSmooth       = Param{Name: "smooth", Type: TBool, Desc: "Use the previous candle's close as the open"}
+	pVWAPUnits    = Param{Name: "units", Type: TString, Desc: "Units used to calculate VWAP prices"}
 	pClientID     = Param{Name: "client-id", Type: TString, Desc: "Client extension ID (not for MT4 accounts)"}
 	pClientTag    = Param{Name: "client-tag", Type: TString, Desc: "Client extension tag"}
 	pClientCmt    = Param{Name: "client-comment", Type: TString, Desc: "Client extension comment"}
@@ -118,21 +119,62 @@ func buildEntryOrder(kind oanda.OrderType, a *Args) *oanda.OrderRequest {
 	}
 	o.TriggerCondition = oanda.OrderTriggerCondition(a.Str("trigger-condition"))
 	o.PriceBound = oanda.Decimal(a.Str("price-bound"))
-	if v := a.Str("tp-price"); v != "" {
-		o.TakeProfitOnFill = &oanda.TakeProfitDetails{Price: oanda.Decimal(v)}
-	}
-	if p, d := a.Str("sl-price"), a.Str("sl-distance"); p != "" || d != "" {
-		o.StopLossOnFill = &oanda.StopLossDetails{Price: oanda.Decimal(p), Distance: oanda.Decimal(d)}
-	}
-	if v := a.Str("tsl-distance"); v != "" {
-		o.TrailingStopLossOnFill = &oanda.TrailingStopLossDetails{Distance: oanda.Decimal(v)}
-	}
-	if p, d := a.Str("gsl-price"), a.Str("gsl-distance"); p != "" || d != "" {
-		o.GuaranteedStopLossOnFill = &oanda.GuaranteedStopLossDetails{Price: oanda.Decimal(p), Distance: oanda.Decimal(d)}
-	}
+	o.TakeProfitOnFill, o.StopLossOnFill, o.TrailingStopLossOnFill, o.GuaranteedStopLossOnFill = dependentOrders(a)
 	o.ClientExtensions = clientExt(a, "")
 	o.TradeClientExtensions = clientExt(a, "trade-")
 	return o
+}
+
+// dependentOrders builds the take-profit / stop-loss details set by the
+// --tp-*, --sl-*, --tsl-* and --gsl-* flags; unset ones are nil.
+func dependentOrders(a *Args) (tp *oanda.TakeProfitDetails, sl *oanda.StopLossDetails, tsl *oanda.TrailingStopLossDetails, gsl *oanda.GuaranteedStopLossDetails) {
+	if v := a.Str("tp-price"); v != "" {
+		tp = &oanda.TakeProfitDetails{Price: oanda.Decimal(v)}
+	}
+	if p, d := a.Str("sl-price"), a.Str("sl-distance"); p != "" || d != "" {
+		sl = &oanda.StopLossDetails{Price: oanda.Decimal(p), Distance: oanda.Decimal(d)}
+	}
+	if v := a.Str("tsl-distance"); v != "" {
+		tsl = &oanda.TrailingStopLossDetails{Distance: oanda.Decimal(v)}
+	}
+	if p, d := a.Str("gsl-price"), a.Str("gsl-distance"); p != "" || d != "" {
+		gsl = &oanda.GuaranteedStopLossDetails{Price: oanda.Decimal(p), Distance: oanda.Decimal(d)}
+	}
+	return tp, sl, tsl, gsl
+}
+
+// candleParams lists the flags of the candle commands; withUnits adds the
+// account-specific VWAP --units flag.
+func candleParams(withUnits bool) []Param {
+	ps := []Param{
+		pInstrument, pGranularity, pPrice,
+		{Name: "count", Type: TInt, Desc: "Number of candles (1-5000, default 500)"},
+		{Name: "from", Type: TTime, Desc: "Start time (RFC 3339)"},
+		{Name: "to", Type: TTime, Desc: "End time (RFC 3339)"},
+	}
+	if withUnits {
+		ps = append(ps, pVWAPUnits)
+	}
+	return append(ps, pSmooth,
+		Param{Name: "include-first", Type: TBool, Desc: "Include the candle at --from (default true)"},
+		pDailyAlign, pAlignTZ, pWeeklyAlign,
+	)
+}
+
+func candlesParams(a *Args) (oanda.CandlesParams, error) {
+	p := oanda.CandlesParams{
+		Price: a.Str("price"), Granularity: oanda.CandlestickGranularity(a.Str("granularity")), Count: a.Int("count"),
+		From: a.Time("from"), To: a.Time("to"), Smooth: a.Bool("smooth"), DailyAlignment: optInt(a, "daily-alignment"),
+		AlignmentTimezone: a.Str("alignment-timezone"), WeeklyAlignment: oanda.WeeklyAlignment(a.Str("weekly-alignment")),
+	}
+	if a.Has("include-first") {
+		b := a.Bool("include-first")
+		p.IncludeFirst = &b
+	}
+	if a.Has("count") && p.Count == 0 {
+		return p, usagef("--count must be between 1 and 5000")
+	}
+	return p, nil
 }
 
 var reUnits = regexp.MustCompile(`^-?[0-9]{1,20}(?:\.[0-9]{1,20})?$`)
@@ -268,7 +310,6 @@ func runStream(ctx context.Context, e *Env, a *Args, start func(context.Context,
 // Commands returns every CLI command.
 func Commands() []*Command {
 	return []*Command{
-		// ---- account ----
 		{
 			Path: []string{"account", "list"}, Summary: "List the accounts the token can access",
 			Run: func(ctx context.Context, e *Env, a *Args) (any, error) { return e.Client.ListAccounts(ctx) },
@@ -308,30 +349,13 @@ func Commands() []*Command {
 			},
 		},
 
-		// ---- instrument ----
 		{
 			Path: []string{"instrument", "candles"}, Summary: "Get candlestick (OHLC) data for an instrument",
-			Params: []Param{
-				pInstrument, pGranularity, pPrice,
-				{Name: "count", Type: TInt, Desc: "Number of candles (1-5000, default 500)"},
-				{Name: "from", Type: TTime, Desc: "Start time (RFC 3339)"},
-				{Name: "to", Type: TTime, Desc: "End time (RFC 3339)"},
-				pSmooth,
-				{Name: "include-first", Type: TBool, Desc: "Include the candle at --from (default true)"},
-				pDailyAlign, pAlignTZ, pWeeklyAlign,
-			},
+			Params: candleParams(false),
 			Run: func(ctx context.Context, e *Env, a *Args) (any, error) {
-				p := oanda.CandlesParams{
-					Price: a.Str("price"), Granularity: oanda.CandlestickGranularity(a.Str("granularity")), Count: a.Int("count"),
-					From: a.Time("from"), To: a.Time("to"), Smooth: a.Bool("smooth"), DailyAlignment: optInt(a, "daily-alignment"),
-					AlignmentTimezone: a.Str("alignment-timezone"), WeeklyAlignment: oanda.WeeklyAlignment(a.Str("weekly-alignment")),
-				}
-				if a.Has("include-first") {
-					b := a.Bool("include-first")
-					p.IncludeFirst = &b
-				}
-				if a.Has("count") && p.Count == 0 {
-					return nil, usagef("--count must be between 1 and 5000")
+				p, err := candlesParams(a)
+				if err != nil {
+					return nil, err
 				}
 				return e.Client.GetCandles(ctx, a.Str("instrument"), p)
 			},
@@ -351,7 +375,6 @@ func Commands() []*Command {
 			},
 		},
 
-		// ---- pricing ----
 		{
 			Path: []string{"pricing", "get"}, Summary: "Get current bid/ask prices", Account: true,
 			Params: []Param{
@@ -369,7 +392,7 @@ func Commands() []*Command {
 			Path: []string{"pricing", "latest-candles"}, Summary: "Get the latest candles for several instrument:granularity:price specs", Account: true,
 			Params: []Param{
 				{Name: "specs", Type: TStrings, Required: true, Desc: "Candle specifications, e.g. EUR_USD:M1:BA,USD_JPY:H1:M"},
-				{Name: "units", Type: TString, Desc: "Units used to calculate VWAP prices"},
+				pVWAPUnits,
 				pSmooth, pDailyAlign, pAlignTZ, pWeeklyAlign,
 			},
 			Run: func(ctx context.Context, e *Env, a *Args) (any, error) {
@@ -398,34 +421,16 @@ func Commands() []*Command {
 
 		{
 			Path: []string{"pricing", "candles"}, Summary: "Get account-specific candlesticks for an instrument", Account: true,
-			Params: []Param{
-				pInstrument, pGranularity, pPrice,
-				{Name: "count", Type: TInt, Desc: "Number of candles (1-5000, default 500)"},
-				{Name: "from", Type: TTime, Desc: "Start time (RFC 3339)"},
-				{Name: "to", Type: TTime, Desc: "End time (RFC 3339)"},
-				{Name: "units", Type: TString, Desc: "Units used to calculate VWAP prices"},
-				pSmooth,
-				{Name: "include-first", Type: TBool, Desc: "Include the candle at --from (default true)"},
-				pDailyAlign, pAlignTZ, pWeeklyAlign,
-			},
+			Params: candleParams(true),
 			Run: func(ctx context.Context, e *Env, a *Args) (any, error) {
-				p := oanda.CandlesParams{
-					Price: a.Str("price"), Granularity: oanda.CandlestickGranularity(a.Str("granularity")), Count: a.Int("count"),
-					From: a.Time("from"), To: a.Time("to"), Smooth: a.Bool("smooth"), DailyAlignment: optInt(a, "daily-alignment"),
-					AlignmentTimezone: a.Str("alignment-timezone"), WeeklyAlignment: oanda.WeeklyAlignment(a.Str("weekly-alignment")),
-				}
-				if a.Has("include-first") {
-					b := a.Bool("include-first")
-					p.IncludeFirst = &b
-				}
-				if a.Has("count") && p.Count == 0 {
-					return nil, usagef("--count must be between 1 and 5000")
+				p, err := candlesParams(a)
+				if err != nil {
+					return nil, err
 				}
 				return e.Client.GetAccountCandles(ctx, e.AccountID, a.Str("instrument"), p, oanda.Decimal(a.Str("units")))
 			},
 		},
 
-		// ---- order ----
 		{
 			Path: []string{"order", "list"}, Summary: "List orders", Account: true,
 			Params: []Param{
@@ -494,7 +499,6 @@ func Commands() []*Command {
 			},
 		},
 
-		// ---- trade ----
 		{
 			Path: []string{"trade", "list"}, Summary: "List trades", Account: true,
 			Params: []Param{
@@ -551,18 +555,7 @@ func Commands() []*Command {
 			},
 			Run: func(ctx context.Context, e *Env, a *Args) (any, error) {
 				var r oanda.TradeOrdersRequest
-				if v := a.Str("tp-price"); v != "" {
-					r.TakeProfit = &oanda.TakeProfitDetails{Price: oanda.Decimal(v)}
-				}
-				if p, d := a.Str("sl-price"), a.Str("sl-distance"); p != "" || d != "" {
-					r.StopLoss = &oanda.StopLossDetails{Price: oanda.Decimal(p), Distance: oanda.Decimal(d)}
-				}
-				if v := a.Str("tsl-distance"); v != "" {
-					r.TrailingStopLoss = &oanda.TrailingStopLossDetails{Distance: oanda.Decimal(v)}
-				}
-				if p, d := a.Str("gsl-price"), a.Str("gsl-distance"); p != "" || d != "" {
-					r.GuaranteedStopLoss = &oanda.GuaranteedStopLossDetails{Price: oanda.Decimal(p), Distance: oanda.Decimal(d)}
-				}
+				r.TakeProfit, r.StopLoss, r.TrailingStopLoss, r.GuaranteedStopLoss = dependentOrders(a)
 				for _, c := range a.List("cancel") {
 					switch c {
 					case "tp":
@@ -579,7 +572,6 @@ func Commands() []*Command {
 			},
 		},
 
-		// ---- position ----
 		{
 			Path: []string{"position", "list"}, Summary: "List all positions (including previously held)", Account: true,
 			Run: func(ctx context.Context, e *Env, a *Args) (any, error) {
@@ -612,7 +604,6 @@ func Commands() []*Command {
 			},
 		},
 
-		// ---- transaction ----
 		{
 			Path: []string{"transaction", "list"}, Summary: "List transaction pages for a time range", Account: true,
 			Params: []Param{

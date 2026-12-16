@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -58,7 +57,7 @@ func (c *Client) GetPricing(ctx context.Context, accountID string, params Pricin
 	if err := validateInstruments(params.Instruments, true); err != nil {
 		return nil, err
 	}
-	q := url.Values{"instruments": {joinStrings(params.Instruments)}}
+	q := url.Values{"instruments": {joinWith(params.Instruments, ",")}}
 	if !params.Since.IsZero() {
 		q.Set("since", formatTime(params.Since))
 	}
@@ -102,23 +101,8 @@ func (c *Client) GetLatestCandles(ctx context.Context, accountID string, params 
 	if params.Smooth {
 		q.Set("smooth", "true")
 	}
-	if params.DailyAlignment != nil {
-		if *params.DailyAlignment < 0 || *params.DailyAlignment > 23 {
-			return nil, invalid("dailyAlignment", "must be between 0 and 23")
-		}
-		q.Set("dailyAlignment", strconv.Itoa(*params.DailyAlignment))
-	}
-	if params.AlignmentTimezone != "" {
-		if _, err := time.LoadLocation(params.AlignmentTimezone); err != nil {
-			return nil, invalid("alignmentTimezone", "%q is not a known IANA time zone", params.AlignmentTimezone)
-		}
-		q.Set("alignmentTimezone", params.AlignmentTimezone)
-	}
-	if err := validateEnum("weeklyAlignment", params.WeeklyAlignment, WeeklyAlignments); err != nil {
+	if err := setAlignment(q, params.DailyAlignment, params.AlignmentTimezone, params.WeeklyAlignment); err != nil {
 		return nil, err
-	}
-	if params.WeeklyAlignment != "" {
-		q.Set("weeklyAlignment", string(params.WeeklyAlignment))
 	}
 	out := new(LatestCandlesResponse)
 	return out, c.do(ctx, &request{method: http.MethodGet, path: p, query: q}, out)

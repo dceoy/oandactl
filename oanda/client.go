@@ -23,7 +23,7 @@ import (
 )
 
 // Version is the SDK version reported in the User-Agent header.
-var Version = "0.2.1"
+var Version = "0.2.2"
 
 // Environment selects an OANDA trading environment.
 type Environment string
@@ -440,14 +440,6 @@ type request struct {
 
 func (r *request) mutating() bool { return r.method != http.MethodGet && r.method != http.MethodHead }
 
-func (c *Client) buildURL(base *url.URL, r *request) string {
-	s := base.String() + r.path
-	if len(r.query) > 0 {
-		s += "?" + r.query.Encode()
-	}
-	return s
-}
-
 func (c *Client) newHTTPRequest(ctx context.Context, method, u string, payload []byte) (*http.Request, error) {
 	var body io.Reader
 	if payload != nil {
@@ -479,7 +471,10 @@ func (c *Client) prepare(r *request, base *url.URL) (string, []byte, error) {
 		}
 		payload = b
 	}
-	u := c.buildURL(base, r)
+	u := base.String() + r.path
+	if len(r.query) > 0 {
+		u += "?" + r.query.Encode()
+	}
 	if c.dryRun {
 		return "", nil, &DryRunError{Method: r.method, URL: u, Body: payload}
 	}

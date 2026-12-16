@@ -92,7 +92,7 @@ func (c *Client) GetAccountInstruments(ctx context.Context, accountID string, in
 	}
 	q := url.Values{}
 	if len(instruments) > 0 {
-		q.Set("instruments", joinStrings(instruments))
+		q.Set("instruments", joinWith(instruments, ","))
 	}
 	out := new(AccountInstrumentsResponse)
 	return out, c.do(ctx, &request{method: http.MethodGet, path: p, query: q}, out)

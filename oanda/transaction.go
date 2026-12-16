@@ -69,7 +69,7 @@ func (c *Client) ListTransactions(ctx context.Context, accountID string, params 
 		return nil, err
 	}
 	if len(params.Type) > 0 {
-		q.Set("type", joinStrings(params.Type))
+		q.Set("type", joinWith(params.Type, ","))
 	}
 	out := new(TransactionPagesResponse)
 	return out, c.do(ctx, &request{method: http.MethodGet, path: p, query: q}, out)
@@ -138,7 +138,7 @@ func (c *Client) GetTransactionRange(ctx context.Context, accountID, fromID, toI
 	}
 	q := url.Values{"from": {fromID}, "to": {toID}}
 	if len(types) > 0 {
-		q.Set("type", joinStrings(types))
+		q.Set("type", joinWith(types, ","))
 	}
 	out := new(TransactionsResponse)
 	return out, c.do(ctx, &request{method: http.MethodGet, path: p, query: q}, out)
@@ -159,7 +159,7 @@ func (c *Client) GetTransactionsSinceID(ctx context.Context, accountID, id strin
 	}
 	q := url.Values{"id": {id}}
 	if len(types) > 0 {
-		q.Set("type", joinStrings(types))
+		q.Set("type", joinWith(types, ","))
 	}
 	out := new(TransactionsResponse)
 	return out, c.do(ctx, &request{method: http.MethodGet, path: p, query: q}, out)

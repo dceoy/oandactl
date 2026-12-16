@@ -87,32 +87,32 @@ func TestCLIFileAndErrorBoundaryCases(t *testing.T) {
 		t.Errorf("directory token file code=%d", c)
 	}
 	insecure := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(insecure, []byte("secure-token"), 0644); err != nil {
+	if err := os.WriteFile(insecure, []byte("secure-token"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if c := h.run("account", "list", "--token-file", insecure); c != ExitPolicy {
 		t.Errorf("insecure token file code=%d: %s", c, h.stderr.String())
 	}
-	if err := os.Chmod(insecure, 0600); err != nil {
+	if err := os.Chmod(insecure, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if c := h.run("account", "list", "--token-file", insecure); c != ExitOK {
 		t.Errorf("secure token file code=%d", c)
 	}
 	bodyfile := filepath.Join(t.TempDir(), "order.json")
-	if err := os.WriteFile(bodyfile, []byte(`{"order":{"type":"MARKET","instrument":"EUR_USD","units":"1"}}`), 0600); err != nil {
+	if err := os.WriteFile(bodyfile, []byte(`{"order":{"type":"MARKET","instrument":"EUR_USD","units":"1"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if c := h.run("order", "create", "--body-file", bodyfile); c != ExitOK {
 		t.Errorf("valid order file code=%d: %s", c, h.stderr.String())
 	}
-	if err := os.WriteFile(bodyfile, []byte(`bad`), 0600); err != nil {
+	if err := os.WriteFile(bodyfile, []byte(`bad`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if c := h.run("order", "create", "--body-file", bodyfile); c != ExitUsage {
 		t.Errorf("invalid order file code=%d", c)
 	}
-	if err := os.WriteFile(bodyfile, bytes.Repeat([]byte("x"), (1<<20)+1), 0600); err != nil {
+	if err := os.WriteFile(bodyfile, bytes.Repeat([]byte("x"), (1<<20)+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if c := h.run("order", "create", "--body-file", bodyfile); c != ExitUsage {
@@ -140,7 +140,7 @@ func TestCLIFileAndErrorBoundaryCases(t *testing.T) {
 	if x := a.writeJSON(json.RawMessage(`bad`)); x != ExitError {
 		t.Errorf("malformed json exit=%d", x)
 	}
-	if x := a.writeResult(func() {}); x != ExitError {
+	if x := a.writeJSON(func() {}); x != ExitError {
 		t.Errorf("unsupported value exit=%d", x)
 	}
 	if a.pretty() == false {

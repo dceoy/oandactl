@@ -270,7 +270,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	if cmd.Stream && res == nil {
 		return ExitOK
 	}
-	return a.writeResult(res)
+	return a.writeJSON(res)
 }
 
 func (a *App) readBodyFile(path string) ([]byte, error) {
@@ -537,14 +537,6 @@ func (a *App) pretty() bool {
 	return false
 }
 
-func (a *App) writeResult(v any) int {
-	raw, err := rawResult(v)
-	if err != nil {
-		return a.fail(err)
-	}
-	return a.writeJSON(raw)
-}
-
 func (a *App) writeJSON(v any) int {
 	raw, err := rawResult(v)
 	if err != nil {
@@ -731,14 +723,14 @@ func (a *App) schema(cmds []*Command) any {
 		}
 		out = append(out, entry{Command: c.Name(), Usage: "oandactl " + c.Name() + " [--flags]", Description: c.Summary, Mutating: c.Mutating, Stream: c.Stream, Account: c.Account, Flags: flags})
 	}
+	types := map[reflect.Type]ParamType{
+		reflect.TypeOf(""):               TString,
+		reflect.TypeOf(false):            TBool,
+		reflect.TypeOf(time.Duration(0)): TDuration,
+	}
 	globalFlags := map[string]schemaFlag{}
 	fs := globalsForSchema()
 	fs.VisitAll(func(f *flag.Flag) {
-		types := map[reflect.Type]ParamType{
-			reflect.TypeOf(""):               TString,
-			reflect.TypeOf(false):            TBool,
-			reflect.TypeOf(time.Duration(0)): TDuration,
-		}
 		globalFlags["--"+f.Name] = schemaFlag{Type: types[reflect.TypeOf(f.Value.(flag.Getter).Get())], Description: f.Usage}
 	})
 	return map[string]any{"name": "oandactl", "version": Version, "commands": out, "globalFlags": globalFlags}

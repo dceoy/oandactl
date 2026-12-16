@@ -11,7 +11,9 @@ import (
 // request construction and response handler using a loopback OANDA server.
 func TestAllCLICommandRoutes(t *testing.T) {
 	cases := [][]string{
-		{"account", "list"}, {"account", "get"}, {"account", "summary"},
+		{"account", "list"},
+		{"account", "get"},
+		{"account", "summary"},
 		{"account", "instruments", "--instruments", "EUR_USD,USD_JPY"},
 		{"account", "changes", "--since-transaction-id", "9"},
 		{"account", "configure", "--alias", "test"},
@@ -22,7 +24,8 @@ func TestAllCLICommandRoutes(t *testing.T) {
 		{"pricing", "latest-candles", "--specs", "EUR_USD:M1:BA", "--units", "2", "--daily-alignment", "4", "--alignment-timezone", "UTC", "--weekly-alignment", "Friday", "--smooth"},
 		{"pricing", "candles", "--instrument", "EUR_USD", "--units", "2", "--count", "2", "--include-first", "--price", "BA"},
 		{"order", "list", "--ids", "1,2", "--state", "PENDING", "--before-id", "99", "--instrument", "EUR_USD", "--count", "2"},
-		{"order", "pending"}, {"order", "get", "--order", "12"},
+		{"order", "pending"},
+		{"order", "get", "--order", "12"},
 		{"order", "market", "--instrument", "EUR_USD", "--units", "1", "--price-bound", "1.2", "--sl-price", "0.5", "--tp-price", "1.5", "--client-id", "x", "--client-tag", "test", "--client-comment", "c", "--trade-client-id", "t"},
 		{"order", "limit", "--instrument", "EUR_USD", "--units", "1", "--price", "1.5", "--time-in-force", "GTD", "--gtd-time", "2027-01-01T00:00:00Z", "--trigger-condition", "DEFAULT", "--sl-distance", "0.01", "--gsl-price", "0.7", "--tsl-distance", "0.3"},
 		{"order", "stop", "--instrument", "EUR_USD", "--units", "1", "--price", "1.5", "--price-bound", "2"},
@@ -32,14 +35,19 @@ func TestAllCLICommandRoutes(t *testing.T) {
 		{"order", "cancel", "--order", "12"},
 		{"order", "client-extensions", "--order", "12", "--client-id", "x", "--trade-client-tag", "tag"},
 		{"trade", "list", "--ids", "1,2", "--state", "OPEN", "--instrument", "EUR_USD", "--count", "3", "--before-id", "55"},
-		{"trade", "open"}, {"trade", "get", "--trade", "12"}, {"trade", "close", "--trade", "12", "--units", "5"},
+		{"trade", "open"},
+		{"trade", "get", "--trade", "12"},
+		{"trade", "close", "--trade", "12", "--units", "5"},
 		{"trade", "client-extensions", "--trade", "12", "--client-comment", "note"},
 		{"trade", "orders", "--trade", "12", "--tp-price", "1.5", "--sl-distance", "0.2", "--tsl-distance", "0.3", "--gsl-price", "0.7"},
 		{"trade", "orders", "--trade", "12", "--cancel", "tp,sl,tsl,gsl"},
-		{"position", "list"}, {"position", "open"}, {"position", "get", "--instrument", "EUR_USD"},
+		{"position", "list"},
+		{"position", "open"},
+		{"position", "get", "--instrument", "EUR_USD"},
 		{"position", "close", "--instrument", "EUR_USD", "--long-units", "ALL", "--short-units", "NONE"},
 		{"transaction", "list", "--from", "2025-01-01T00:00:00Z", "--to", "2025-01-02T00:00:00Z", "--page-size", "10", "--type", "ORDER_FILL"},
-		{"transaction", "get", "--id", "12"}, {"transaction", "range", "--from-id", "12", "--to-id", "22", "--type", "ORDER_FILL"},
+		{"transaction", "get", "--id", "12"},
+		{"transaction", "range", "--from-id", "12", "--to-id", "22", "--type", "ORDER_FILL"},
 		{"transaction", "since", "--id", "12", "--type", "ORDER_FILL"},
 	}
 	for _, args := range cases {

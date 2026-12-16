@@ -99,11 +99,7 @@ func validateEnum[T ~string](field string, v T, allowed []T) error {
 	if v == "" || slices.Contains(allowed, v) {
 		return nil
 	}
-	names := make([]string, len(allowed))
-	for i, a := range allowed {
-		names[i] = string(a)
-	}
-	return invalid(field, "%q is not one of %s", v, strings.Join(names, ", "))
+	return invalid(field, "%q is not one of %s", v, joinWith(allowed, ", "))
 }
 
 func validateCount(field string, n, max int) error {
@@ -152,8 +148,6 @@ func accountPath(accountID string, rest ...string) (string, error) {
 	}
 	return p, nil
 }
-
-func joinStrings[T ~string](list []T) string { return joinWith(list, ",") }
 
 func joinWith[T ~string](list []T, sep string) string {
 	s := make([]string, len(list))

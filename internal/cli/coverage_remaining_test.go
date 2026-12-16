@@ -29,7 +29,7 @@ func TestMoreAppErrorAndFlagPaths(t *testing.T) {
 		t.Error("bad endpoint URL accepted")
 	}
 	a := h.app("")
-	if code := a.writeResult(make(chan int)); code != ExitError {
+	if code := a.writeJSON(make(chan int)); code != ExitError {
 		t.Errorf("marshal error result code %d", code)
 	}
 	if code := a.writeJSON(json.RawMessage(`{bad`)); code != ExitError {
@@ -69,7 +69,7 @@ func TestMoreCommandErrors(t *testing.T) {
 
 func TestMorePlanAndPacingFailurePaths(t *testing.T) {
 	badParent := filepath.Join(t.TempDir(), "blocking-file")
-	if err := os.WriteFile(badParent, []byte("x"), 0600); err != nil {
+	if err := os.WriteFile(badParent, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := consumePlan(filepath.Join(badParent, "plans"), "someplan", time.Now().Unix()); err == nil {
@@ -82,7 +82,7 @@ func TestMorePlanAndPacingFailurePaths(t *testing.T) {
 		t.Error("pacing dir unexpectedly created")
 	}
 	base := t.TempDir()
-	if err := os.Mkdir(filepath.Join(base, "connections"), 0700); err != nil {
+	if err := os.Mkdir(filepath.Join(base, "connections"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := paceConnection(context.Background(), base); err == nil {
