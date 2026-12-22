@@ -10,8 +10,9 @@ import (
 	"strings"
 )
 
-// resolveGetenv returns a lookup function that checks the process environment
-// first and falls back to OANDA_* variables loaded from an env file.
+// resolveGetenv returns a lookup function that applies OANDA_* values from the
+// env file over process environment defaults while keeping fail-closed policy
+// guardrails from the process environment and never mixing token sources.
 func (a *App) resolveGetenv() (func(string) string, error) {
 	path, explicit := envFilePath(a.Getenv)
 	if path == "" {
@@ -24,12 +25,34 @@ func (a *App) resolveGetenv() (func(string) string, error) {
 	if len(fileEnv) == 0 {
 		return a.Getenv, nil
 	}
+	fileHasToken := hasTokenSource(fileEnv)
 	return func(k string) string {
-		if v := a.Getenv(k); v != "" {
+		if isPolicyGuardrail(k) {
+			if v := a.Getenv(k); v != "" {
+				return v
+			}
+			return fileEnv[k]
+		}
+		if fileHasToken && isTokenSource(k) {
+			return fileEnv[k]
+		}
+		if v, ok := fileEnv[k]; ok {
 			return v
 		}
-		return fileEnv[k]
+		return a.Getenv(k)
 	}, nil
+}
+
+func isPolicyGuardrail(k string) bool {
+	return k == EnvReadOnly || k == EnvRequirePlan || k == EnvMaxOrderUnits
+}
+
+func isTokenSource(k string) bool {
+	return k == EnvToken || k == EnvTokenFile || k == EnvTokenCommand
+}
+
+func hasTokenSource(env map[string]string) bool {
+	return env[EnvToken] != "" || env[EnvTokenFile] != "" || env[EnvTokenCommand] != ""
 }
 
 func envFilePath(getenv func(string) string) (string, bool) {

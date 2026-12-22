@@ -139,17 +139,19 @@ func TestEnvFileIntegrationLiveWithoutFlagsOrWrapper(t *testing.T) {
 		"OANDA_ACCOUNT_ID=" + testAccount,
 		"OANDA_ENVIRONMENT=live",
 		"OANDA_ALLOW_LIVE=true",
+		"OANDA_READ_ONLY=false",
 		"OANDA_API_URL=" + h.srv.URL,
 	}, "\n") + "\n"
 	if err := os.WriteFile(filepath.Join(cfgDir, "oandactl.env"), []byte(envContent), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// Only HOME is set in process env; all OANDA_* settings come from ~/.config/oandactl/oandactl.env.
-	// Process env override is verified via OANDA_API_TOKEN.
+	// Env file overrides stale process OANDA_API_TOKEN and ignores process OANDA_API_TOKEN_COMMAND
+	// so token sources are never mixed.
 	h.env = map[string]string{
-		"HOME":   home,
-		EnvToken: "override-token",
+		"HOME":          home,
+		EnvToken:        "stale-token",
+		EnvTokenCommand: "false",
 	}
 	code := h.app("").Run(context.Background(), []string{"position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"})
 	if code != ExitOK {
@@ -158,8 +160,17 @@ func TestEnvFileIntegrationLiveWithoutFlagsOrWrapper(t *testing.T) {
 	if h.calls.Load() != 1 {
 		t.Fatalf("calls = %d, want 1", h.calls.Load())
 	}
-	if got := h.last.Load().Header.Get("Authorization"); got != "Bearer override-token" {
-		t.Errorf("Authorization = %q, want Bearer override-token", got)
+	if got := h.last.Load().Header.Get("Authorization"); got != "Bearer file-token" {
+		t.Errorf("Authorization = %q, want Bearer file-token", got)
+	}
+
+	// Process-env policy guardrails cannot be weakened by the env file.
+	h.env = map[string]string{
+		"HOME":      home,
+		EnvReadOnly: "true",
+	}
+	if code := h.app("").Run(context.Background(), []string{"position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"}); code != ExitPolicy {
+		t.Fatalf("read-only guardrail exit %d, want %d", code, ExitPolicy)
 	}
 
 	// Empty env file falls back cleanly.
