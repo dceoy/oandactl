@@ -64,7 +64,6 @@ func TestParseEnvFile(t *testing.T) {
 		"export OANDA_ENVIRONMENT=live",
 		`OANDA_API_TOKEN="tok-123"`,
 		`OANDA_ACCOUNT_ID='101-004-1234567-001'`,
-		"OANDA_ALLOW_LIVE = true",
 		"INVALID_LINE_WITHOUT_EQUALS",
 		"PATH=/evil/bin",
 		"OTHER_VAR=ignored",
@@ -77,7 +76,6 @@ func TestParseEnvFile(t *testing.T) {
 		EnvEnvironment: "live",
 		EnvToken:       "tok-123",
 		EnvAccount:     testAccount,
-		EnvAllowLive:   "true",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -138,7 +136,6 @@ func TestEnvFileIntegrationLiveWithoutFlagsOrWrapper(t *testing.T) {
 		"OANDA_API_TOKEN=file-token",
 		"OANDA_ACCOUNT_ID=" + testAccount,
 		"OANDA_ENVIRONMENT=live",
-		"OANDA_ALLOW_LIVE=true",
 		"OANDA_READ_ONLY=false",
 		"OANDA_API_URL=" + h.srv.URL,
 	}, "\n") + "\n"

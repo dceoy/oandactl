@@ -107,8 +107,7 @@ func TestExitCodesAndErrors(t *testing.T) {
 		{name: "read-only refuses trading", env: map[string]string{EnvReadOnly: "true"}, args: []string{"order", "cancel", "--order", "1"}, wantCode: ExitPolicy, wantKind: "policy"},
 		{name: "read-only env cannot be revoked by flag", env: map[string]string{EnvReadOnly: "true"}, args: []string{"order", "cancel", "--order", "1", "--read-only=false"}, wantCode: ExitPolicy, wantKind: "policy"},
 		{name: "max units limit whitespace only", env: map[string]string{EnvMaxOrderUnits: " "}, args: []string{"order", "market", "--instrument", "EUR_USD", "--units", "1"}, wantCode: ExitUsage, wantKind: "usage"},
-		{name: "live refused without allow", env: map[string]string{EnvEnvironment: "live"}, args: []string{"trade", "close", "--trade", "1"}, wantCode: ExitPolicy, wantKind: "policy"},
-		{name: "live allowed with flag", env: map[string]string{EnvEnvironment: "live"}, args: []string{"trade", "close", "--trade", "1", "--allow-live"}, wantCode: ExitOK, wantCall: true},
+		{name: "live allowed without flag", env: map[string]string{EnvEnvironment: "live"}, args: []string{"trade", "close", "--trade", "1"}, wantCode: ExitOK, wantCall: true},
 		{name: "max units", env: map[string]string{EnvMaxOrderUnits: "1000"}, args: []string{"order", "market", "--instrument", "EUR_USD", "--units", "-5000"}, wantCode: ExitPolicy, wantKind: "policy"},
 		{name: "max units raw body", env: map[string]string{EnvMaxOrderUnits: "1000"}, args: []string{"order", "create", "--body", `{"order":{"type":"MARKET","instrument":"EUR_USD","units":"2000"}}`}, wantCode: ExitPolicy, wantKind: "policy"},
 		{name: "max units raw body unverifiable", env: map[string]string{EnvMaxOrderUnits: "1000"}, args: []string{"order", "create", "--body", `{"order":{"type":"MARKET","instrument":"EUR_USD","units":"NaN"}}`}, wantCode: ExitPolicy, wantKind: "policy"},
@@ -454,12 +453,11 @@ func TestConfirmPlan(t *testing.T) {
 		{name: "replayed plan in a new invocation", args: append(order, "--confirm-plan", plan), wantCode: ExitPolicy},
 		{name: "changed units", args: []string{"order", "market", "--instrument", "EUR_USD", "--units", "1000", "--confirm-plan", plan}, wantCode: ExitPolicy},
 		{name: "other account", args: append(order, "--confirm-plan", plan, "--account", "101-004-1234567-002"), wantCode: ExitPolicy},
-		{name: "other environment", env: map[string]string{EnvEnvironment: "live", EnvAllowLive: "true"}, args: append(order, "--confirm-plan", plan), wantCode: ExitPolicy},
+		{name: "other environment", env: map[string]string{EnvEnvironment: "live"}, args: append(order, "--confirm-plan", plan), wantCode: ExitPolicy},
 		{name: "tampered hash", args: append(order, "--confirm-plan", tampered), wantCode: ExitPolicy},
 		{name: "malformed", args: append(order, "--confirm-plan", "nope"), wantCode: ExitPolicy},
 		{name: "expired", args: append(order, "--confirm-plan", expired), wantCode: ExitPolicy},
 		{name: "expiry too far ahead", args: append(order, "--confirm-plan", farFuture), wantCode: ExitPolicy},
-		{name: "plan does not bypass live guard", env: map[string]string{EnvEnvironment: "live"}, args: append(order, "--confirm-plan", plan), wantCode: ExitPolicy},
 		{name: "plan does not bypass read-only", env: map[string]string{EnvReadOnly: "true"}, args: append(order, "--confirm-plan", plan), wantCode: ExitPolicy},
 		{name: "required but missing", env: map[string]string{EnvRequirePlan: "true"}, args: order, wantCode: ExitPolicy},
 		{name: "required and matching", env: map[string]string{EnvRequirePlan: "true"}, args: append(order, "--confirm-plan", fresh), wantCode: ExitOK, wantCall: true},
@@ -572,7 +570,6 @@ func TestSchemaGlobalFlags(t *testing.T) {
 	h.env[EnvAccount] = "private-account"
 	h.env[EnvTokenFile] = "/private/token"
 	h.env[EnvEnvironment] = "live"
-	h.env[EnvAllowLive] = "true"
 	h.env[EnvPlanTTL] = "42m"
 	if code := h.run("schema"); code != ExitOK {
 		t.Fatal(code)
@@ -589,7 +586,7 @@ func TestSchemaGlobalFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantTypes := map[string]ParamType{
-		"--dry-run": TBool, "--confirm-plan": TString, "--allow-live": TBool,
+		"--dry-run": TBool, "--confirm-plan": TString,
 		"--read-only": TBool, "--account": TString, "--env": TString,
 		"--plan-ttl": TString, "--timeout": TDuration,
 	}

@@ -45,7 +45,6 @@ const (
 	EnvTokenCommand  = "OANDA_API_TOKEN_COMMAND" // #nosec G101 -- variable name, not a credential
 	EnvAccount       = "OANDA_ACCOUNT_ID"
 	EnvEnvironment   = "OANDA_ENVIRONMENT"
-	EnvAllowLive     = "OANDA_ALLOW_LIVE"
 	EnvReadOnly      = "OANDA_READ_ONLY"
 	EnvRequirePlan   = "OANDA_REQUIRE_CONFIRM_PLAN"
 	EnvPlanTTL       = "OANDA_PLAN_TTL"
@@ -83,7 +82,6 @@ type globals struct {
 	pretty    bool
 	compact   bool
 	dryRun    bool
-	allowLive bool
 	readOnly  bool
 	verbose   bool
 }
@@ -101,7 +99,6 @@ func (a *App) registerGlobals(fs *flag.FlagSet, g *globals) {
 	fs.BoolVar(&g.pretty, "pretty", false, "Pretty-print JSON output")
 	fs.BoolVar(&g.compact, "compact", false, "Compact JSON output")
 	fs.BoolVar(&g.dryRun, "dry-run", false, "Print the request that would be sent instead of sending it")
-	fs.BoolVar(&g.allowLive, "allow-live", a.envBool(EnvAllowLive), "Allow state-changing requests in the live environment (env "+EnvAllowLive+")")
 	// The flag can only add protection: OANDA_READ_ONLY=true is enforced in newEnv
 	// and cannot be revoked with --read-only=false.
 	fs.BoolVar(&g.readOnly, "read-only", false, "Refuse state-changing execution; --dry-run is allowed (env "+EnvReadOnly+"=true always applies)")
@@ -326,8 +323,6 @@ func (a *App) newEnv(cmd *Command, cfg globals) (*Env, error) {
 		switch {
 		case (cfg.readOnly || a.envBool(EnvReadOnly)) && !cfg.dryRun:
 			return nil, &PolicyError{Msg: "read-only mode is enabled (--read-only / " + EnvReadOnly + "); state-changing commands are refused"}
-		case oenv == oanda.Live && !cfg.allowLive && !cfg.dryRun:
-			return nil, &PolicyError{Msg: "refusing a state-changing request in the live environment; pass --allow-live or set " + EnvAllowLive + "=true"}
 		case cfg.confirm == "" && !cfg.dryRun && a.envBool(EnvRequirePlan):
 			return nil, &PolicyError{Msg: EnvRequirePlan + " is set; preview with --dry-run and pass its planHash with --confirm-plan"}
 		}
@@ -637,7 +632,6 @@ Configuration (environment, or ~/.config/oandactl/oandactl.env):
   OANDA_API_TOKEN_COMMAND                  Credential helper that prints the token
   OANDA_ACCOUNT_ID                         Default account ID
   OANDA_ENVIRONMENT                        practice (default) or live
-  OANDA_ALLOW_LIVE=true                    Allow trading in the live environment
   OANDA_READ_ONLY=true                     Refuse state-changing execution (not dry runs)
   OANDA_MAX_ORDER_UNITS                    Reject orders larger than this
   OANDA_REQUIRE_CONFIRM_PLAN=true          Require --confirm-plan for trading
@@ -653,7 +647,7 @@ Run 'oandactl <group> <command> --help' for flags.
 func (a *App) printCommandHelp(w io.Writer, cmd *Command, fs *flag.FlagSet) {
 	_, _ = fmt.Fprintf(w, "%s\n\nUsage:\n  oandactl %s [--flags]\n\n", cmd.Summary, cmd.Name())
 	if cmd.Mutating {
-		_, _ = fmt.Fprint(w, "This command changes account state. Execution is refused in read-only mode\nand, in the live environment, unless --allow-live is given. --dry-run is allowed.\n\n")
+		_, _ = fmt.Fprint(w, "This command changes account state. Execution is refused in read-only mode;\n--dry-run is allowed.\n\n")
 	}
 	if len(cmd.Params) > 0 {
 		_, _ = fmt.Fprintln(w, "Flags:")
