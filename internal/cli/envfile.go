@@ -30,14 +30,13 @@ func (a *App) resolveGetenv() (func(string) string, error) {
 	fileHasToken := hasTokenSource(fileEnv)
 	return func(k string) string {
 		if isPolicyGuardrail(k) || isProcessPreferred(k) {
-			if v := a.Getenv(k); v != "" {
+			// Presence, not non-emptiness, pins these keys to the
+			// process: an explicitly cleared value selects the default
+			// its consumer derives from empty (built-in host, practice
+			// environment, required-account error, no guardrail, no
+			// limit) and must not fall through to the env file.
+			if v := a.Getenv(k); v != "" || a.hasProcessEnv(k) {
 				return v
-			}
-			// An explicitly cleared process URL selects the built-in
-			// defaults in the client, so only an absent process value may
-			// fall back to the env file host.
-			if (k == EnvAPIURL || k == EnvStreamURL) && a.hasProcessEnv(k) {
-				return ""
 			}
 			return fileEnv[k]
 		}
@@ -52,7 +51,8 @@ func (a *App) resolveGetenv() (func(string) string, error) {
 }
 
 // hasProcessEnv reports whether k is present in the process environment,
-// including when set to an empty value.
+// including when set to an empty value. When LookupEnv is nil (a bare test
+// App), every key reports absent, so resolution falls back to the env file.
 func (a *App) hasProcessEnv(k string) bool {
 	if a.LookupEnv != nil {
 		_, ok := a.LookupEnv(k)

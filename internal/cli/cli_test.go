@@ -27,6 +27,7 @@ const testAccount = "101-004-1234567-001"
 type harness struct {
 	srv    *httptest.Server
 	env    map[string]string
+	appEnv map[string]bool
 	calls  atomic.Int32
 	last   atomic.Pointer[http.Request]
 	body   atomic.Pointer[[]byte]
@@ -61,7 +62,15 @@ func (h *harness) app(stdin string) *App {
 	h.stdout.Reset()
 	h.stderr.Reset()
 	f := false
-	return &App{Stdin: strings.NewReader(stdin), Stdout: &h.stdout, Stderr: &h.stderr, Getenv: func(k string) string { return h.env[k] }, Pretty: &f}
+	return &App{Stdin: strings.NewReader(stdin), Stdout: &h.stdout, Stderr: &h.stderr, Getenv: func(k string) string { return h.env[k] }, LookupEnv: func(k string) (string, bool) {
+		if h.appEnv[k] {
+			return h.env[k], true
+		}
+		if _, ok := h.env[k]; ok && h.env[k] != "" {
+			return h.env[k], true
+		}
+		return "", false
+	}, Pretty: &f}
 }
 
 func (h *harness) run(args ...string) int { return h.app("").Run(context.Background(), args) }

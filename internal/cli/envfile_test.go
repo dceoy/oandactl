@@ -394,6 +394,92 @@ func TestClearedProcessURLKeepsBuiltinHost(t *testing.T) {
 	})
 }
 
+func TestClearedProcessTargetKeepsProcessDefaults(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "oandactl.env")
+	content := strings.Join([]string{
+		"OANDA_ENVIRONMENT=live",
+		"OANDA_ACCOUNT_ID=101-004-9999999-001",
+		"OANDA_READ_ONLY=true",
+		"OANDA_MAX_ORDER_UNITS=1000",
+	}, "\n") + "\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Explicitly clearing a process-pinned key must select the value the
+	// consumer derives from an empty setting (the practice default, the
+	// required-account error, no guardrail, no limit), never the env
+	// file's value. Only an absent process value falls back to the file.
+	for _, key := range []string{EnvEnvironment, EnvAccount, EnvReadOnly, EnvMaxOrderUnits} {
+		t.Run(key+"-cleared", func(t *testing.T) {
+			app := &App{Getenv: func(k string) string {
+				if k == EnvEnvFile {
+					return envPath
+				}
+				return ""
+			}, LookupEnv: func(k string) (string, bool) {
+				switch k {
+				case EnvEnvFile:
+					return envPath, true
+				case EnvEnvironment, EnvAccount, EnvReadOnly, EnvMaxOrderUnits:
+					return "", true
+				}
+				return "", false
+			}}
+			getenv, err := app.resolveGetenv()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := getenv(key); got != "" {
+				t.Errorf("%s = %q, want empty so the process default applies", key, got)
+			}
+		})
+	}
+	t.Run("absent-targets-fall-back-to-file", func(t *testing.T) {
+		app := &App{Getenv: func(k string) string {
+			if k == EnvEnvFile {
+				return envPath
+			}
+			return ""
+		}}
+		getenv, err := app.resolveGetenv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{
+			EnvEnvironment:   "live",
+			EnvAccount:       "101-004-9999999-001",
+			EnvReadOnly:      "true",
+			EnvMaxOrderUnits: "1000",
+		}
+		for key, w := range want {
+			if got := getenv(key); got != w {
+				t.Errorf("%s = %q, want file value %q when the process value is absent", key, got, w)
+			}
+		}
+	})
+}
+
+func TestClearedProcessTargetRefusesLiveAccount(t *testing.T) {
+	h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "oandactl.env")
+	content := "OANDA_ENVIRONMENT=live\nOANDA_ACCOUNT_ID=101-004-9999999-001\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.env[EnvEnvFile] = envPath
+	h.appEnv = map[string]bool{EnvEnvironment: true, EnvAccount: true}
+	h.env[EnvEnvironment] = ""
+	h.env[EnvAccount] = ""
+	if code := h.run("position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"); code != ExitUsage {
+		t.Fatalf("cleared target: exit %d, want %d (stderr: %s)", code, ExitUsage, h.stderr.String())
+	}
+	if h.calls.Load() != 0 {
+		t.Fatalf("cleared target: %d HTTP calls, want 0", h.calls.Load())
+	}
+}
+
 func TestEmptyFileTokenSettingKeepsProcessCredentials(t *testing.T) {
 	h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
 	dir := t.TempDir()

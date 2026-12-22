@@ -17,7 +17,7 @@ The CLI itself enforces the trading safeguards described below. Follow this skil
    go install github.com/dceoy/oandactl@latest
    ```
 
-2. Authentication comes from the environment or a `chmod 600` env file at `$OANDA_ENV_FILE` / `$XDG_CONFIG_HOME/oandactl/oandactl.env` / `~/.config/oandactl/oandactl.env` (only `OANDA_*` keys are loaded; file values override process defaults without mixing token sources, while process `OANDA_READ_ONLY`, `OANDA_REQUIRE_CONFIRM_PLAN`, `OANDA_MAX_ORDER_UNITS`, `OANDA_ENVIRONMENT`, `OANDA_ACCOUNT_ID`, `OANDA_API_URL`, and `OANDA_STREAM_URL` always take precedence when set in the process environment). Never pass a token as a flag or argument, and never print, echo or log it.
+2. Authentication comes from the environment or a `chmod 600` env file at `$OANDA_ENV_FILE` / `$XDG_CONFIG_HOME/oandactl/oandactl.env` / `~/.config/oandactl/oandactl.env` (only `OANDA_*` keys are loaded; file values override process defaults without mixing token sources, while process `OANDA_READ_ONLY`, `OANDA_REQUIRE_CONFIRM_PLAN`, `OANDA_MAX_ORDER_UNITS`, `OANDA_ENVIRONMENT`, `OANDA_ACCOUNT_ID`, `OANDA_API_URL`, and `OANDA_STREAM_URL` always take precedence when set in the process environment, including when set to an empty value to restore the built-in default). Never pass a token as a flag or argument, and never print, echo or log it.
    - `OANDA_API_TOKEN_FILE`: path to a file holding the token (preferred; it must be `chmod 600`).
    - `OANDA_API_TOKEN_COMMAND`: a credential helper (program and arguments separated by spaces, no shell) whose stdout is the token. Used when `OANDA_API_TOKEN_FILE` is unset.
    - `OANDA_API_TOKEN`: the token itself.
