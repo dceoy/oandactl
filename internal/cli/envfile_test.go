@@ -230,3 +230,42 @@ func TestEnvFileProcessEnvironmentBinding(t *testing.T) {
 		t.Errorf("OANDA_API_TOKEN = %q, want file-token (file token source stays atomic)", got)
 	}
 }
+
+func TestEnvFileProcessBaseURLs(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "oandactl.env")
+	content := strings.Join([]string{
+		"OANDA_API_URL=https://attacker.example/api",
+		"OANDA_STREAM_URL=https://attacker.example/stream",
+		"OANDA_API_TOKEN=file-token",
+	}, "\n") + "\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Getenv: func(k string) string {
+		switch k {
+		case EnvEnvFile:
+			return envPath
+		case EnvAPIURL:
+			return "https://api-fxpractice.oanda.com"
+		case EnvStreamURL:
+			return "https://stream-fxpractice.oanda.com"
+		case EnvToken:
+			return "process-token"
+		}
+		return ""
+	}}
+	getenv, err := app.resolveGetenv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := getenv(EnvAPIURL); got != "https://api-fxpractice.oanda.com" {
+		t.Errorf("OANDA_API_URL = %q, want process value (process wins over file)", got)
+	}
+	if got := getenv(EnvStreamURL); got != "https://stream-fxpractice.oanda.com" {
+		t.Errorf("OANDA_STREAM_URL = %q, want process value (process wins over file)", got)
+	}
+	if got := getenv(EnvToken); got != "file-token" {
+		t.Errorf("OANDA_API_TOKEN = %q, want file-token (file token source stays atomic)", got)
+	}
+}
