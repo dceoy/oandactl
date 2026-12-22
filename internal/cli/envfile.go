@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // resolveGetenv returns a lookup function that applies OANDA_* values from the
@@ -135,11 +136,9 @@ func parseEnvFile(r io.Reader) (map[string]string, error) {
 			continue
 		}
 		// Shell-style `export` prefix: separator is any run of blanks.
-		if rest, found := strings.CutPrefix(s, "export"); found && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
-			s = strings.TrimLeftFunc(rest, unicode.IsSpace)
-			if s == "" || strings.HasPrefix(s, "#") {
-				continue
-			}
+		s = stripExportPrefix(s)
+		if s == "" || strings.HasPrefix(s, "#") {
+			continue
 		}
 		k, v, ok := strings.Cut(s, "=")
 		if !ok {
@@ -174,6 +173,20 @@ func parseEnvFile(r io.Reader) (map[string]string, error) {
 		vals[k] = v
 	}
 	return vals, nil
+}
+
+// stripExportPrefix removes a shell-style `export` prefix followed by a
+// run of Unicode blanks. A bare `export`, or a key that merely starts
+// with those letters (`exportOANDA...`), is returned unchanged.
+func stripExportPrefix(s string) string {
+	rest, found := strings.CutPrefix(s, "export")
+	if !found || rest == "" {
+		return s
+	}
+	if r, _ := utf8.DecodeRuneInString(rest); !unicode.IsSpace(r) {
+		return s
+	}
+	return strings.TrimLeftFunc(rest, unicode.IsSpace)
 }
 
 // looksLikeOandaKey reports whether s could be an OANDA_* key as typed

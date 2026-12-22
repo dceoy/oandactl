@@ -100,6 +100,8 @@ func TestParseEnvFileGrammar(t *testing.T) {
 		want  map[string]string
 	}{
 		{"export-tab", "export\tOANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
+		{"export-nbsp", "export\u00a0OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
+		{"export-em-space", "export\u2003OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
 		{"export-multi-blank", "export  \t OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
 		{"leading-blanks", " \t OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
 		{"leading-nbsp", "\u00a0OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
@@ -116,6 +118,7 @@ func TestParseEnvFileGrammar(t *testing.T) {
 		{"empty-key-ignored", "=true", map[string]string{}},
 		{"export-comment", "export # note", map[string]string{}},
 		{"export-bare", "export", map[string]string{}},
+		{"export-glued-key", "exportOANDA_READ_ONLY=true", map[string]string{}},
 		{"oanda-digit-key-loaded", "OANDA_1X=true", map[string]string{"OANDA_1X": "true"}},
 	}
 	for _, tc := range valid {
@@ -158,6 +161,23 @@ func TestParseEnvFileGrammar(t *testing.T) {
 				t.Fatalf("error echoes raw env file line: %v", err)
 			}
 		})
+	}
+}
+
+func TestEnvFileExportNBSPKeepsReadOnlyGuardrail(t *testing.T) {
+	h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "oandactl.env")
+	content := "export\u00a0OANDA_READ_ONLY=true\nOANDA_ENVIRONMENT=live\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.env[EnvEnvFile] = envPath
+	if code := h.run("position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"); code != ExitPolicy {
+		t.Fatalf("export-NBSP read-only: exit %d, want %d (stderr: %s)", code, ExitPolicy, h.stderr.String())
+	}
+	if h.calls.Load() != 0 {
+		t.Fatalf("export-NBSP read-only: %d HTTP calls, want 0", h.calls.Load())
 	}
 }
 
