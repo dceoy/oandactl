@@ -62,13 +62,17 @@ type App struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Getenv func(string) string
+	// LookupEnv optionally reports whether a variable is present in the
+	// process environment at all, including when set to an empty value.
+	// It defaults to os.LookupEnv.
+	LookupEnv func(string) (string, bool)
 	// Pretty forces pretty or compact JSON; nil means auto (pretty on a TTY).
 	Pretty *bool
 }
 
 // New returns an App bound to the process's stdio and environment.
 func New() *App {
-	return &App{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv}
+	return &App{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, LookupEnv: os.LookupEnv}
 }
 
 // globals are flags accepted by every command.

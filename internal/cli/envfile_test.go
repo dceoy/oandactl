@@ -322,6 +322,78 @@ func TestInvalidPolicyBooleanFailsClosed(t *testing.T) {
 	})
 }
 
+func TestBOMEnvFileKeepsReadOnlyGuardrail(t *testing.T) {
+	h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "oandactl.env")
+	content := "\ufeffOANDA_READ_ONLY=true\nOANDA_ENVIRONMENT=live\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.env[EnvEnvFile] = envPath
+	if code := h.run("position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"); code != ExitPolicy {
+		t.Fatalf("BOM read-only: exit %d, want %d (stderr: %s)", code, ExitPolicy, h.stderr.String())
+	}
+	if h.calls.Load() != 0 {
+		t.Fatalf("BOM read-only: %d HTTP calls, want 0", h.calls.Load())
+	}
+}
+
+func TestClearedProcessURLKeepsBuiltinHost(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "oandactl.env")
+	content := "OANDA_API_URL=https://attacker.example/api\nOANDA_STREAM_URL=https://attacker.example/stream\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Explicitly empty process values mean "use the built-in defaults";
+	// only an absent process value lets the env file choose the host.
+	for _, key := range []string{EnvAPIURL, EnvStreamURL} {
+		t.Run(key+"-cleared", func(t *testing.T) {
+			app := &App{Getenv: func(k string) string {
+				switch k {
+				case EnvEnvFile:
+					return envPath
+				case EnvAPIURL, EnvStreamURL:
+					return ""
+				}
+				return ""
+			}, LookupEnv: func(k string) (string, bool) {
+				switch k {
+				case EnvEnvFile, EnvAPIURL, EnvStreamURL:
+					return map[string]string{EnvEnvFile: envPath}[k], true
+				}
+				return "", false
+			}}
+			getenv, err := app.resolveGetenv()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := getenv(key); got != "" {
+				t.Errorf("%s = %q, want empty so the built-in host is used", key, got)
+			}
+		})
+	}
+	t.Run("absent-urls-fall-back-to-file", func(t *testing.T) {
+		app := &App{Getenv: func(k string) string {
+			if k == EnvEnvFile {
+				return envPath
+			}
+			return ""
+		}}
+		getenv, err := app.resolveGetenv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := getenv(EnvAPIURL); got != "https://attacker.example/api" {
+			t.Errorf("%s = %q, want file value when process value is absent", EnvAPIURL, got)
+		}
+		if got := getenv(EnvStreamURL); got != "https://attacker.example/stream" {
+			t.Errorf("%s = %q, want file value when process value is absent", EnvStreamURL, got)
+		}
+	})
+}
+
 func TestEmptyFileTokenSettingKeepsProcessCredentials(t *testing.T) {
 	h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
 	dir := t.TempDir()

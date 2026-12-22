@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +33,12 @@ func (a *App) resolveGetenv() (func(string) string, error) {
 			if v := a.Getenv(k); v != "" {
 				return v
 			}
+			// An explicitly cleared process URL selects the built-in
+			// defaults in the client, so only an absent process value may
+			// fall back to the env file host.
+			if (k == EnvAPIURL || k == EnvStreamURL) && a.hasProcessEnv(k) {
+				return ""
+			}
 			return fileEnv[k]
 		}
 		if fileHasToken && isTokenSource(k) {
@@ -42,6 +49,16 @@ func (a *App) resolveGetenv() (func(string) string, error) {
 		}
 		return a.Getenv(k)
 	}, nil
+}
+
+// hasProcessEnv reports whether k is present in the process environment,
+// including when set to an empty value.
+func (a *App) hasProcessEnv(k string) bool {
+	if a.LookupEnv != nil {
+		_, ok := a.LookupEnv(k)
+		return ok
+	}
+	return false
 }
 
 func isPolicyGuardrail(k string) bool {
@@ -104,6 +121,9 @@ func parseEnvFile(r io.Reader) (map[string]string, error) {
 	if len(b) > limit {
 		return nil, usagef("env file exceeds 64 KiB")
 	}
+	// A UTF-8 BOM would otherwise corrupt the first key and silently drop
+	// that assignment, including a fail-closed policy guardrail.
+	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	vals := map[string]string{}
 	for line := range strings.SplitSeq(string(b), "\n") {
 		line = strings.TrimSpace(line)
