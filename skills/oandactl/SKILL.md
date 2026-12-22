@@ -55,6 +55,7 @@ Prefer `oandactl schema` when you need exact flag names or allowed values.
 
 ```bash
 oandactl account summary                                   # balance, NAV, margin, unrealized P/L
+oandactl account get                                       # full account state (summary, open trades, positions, pending orders)
 oandactl account instruments --instruments EUR_USD,USD_JPY # trading rules (pip location, min size, margin rate)
 oandactl pricing get --instruments EUR_USD,USD_JPY         # current bid/ask
 oandactl instrument candles --instrument EUR_USD --granularity H1 --count 100 --price BA
