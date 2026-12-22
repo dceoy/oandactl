@@ -39,6 +39,7 @@ const (
 
 // Environment variables.
 const (
+	EnvEnvFile       = "OANDA_ENV_FILE"
 	EnvToken         = "OANDA_API_TOKEN"         // #nosec G101 -- variable name, not a credential
 	EnvTokenFile     = "OANDA_API_TOKEN_FILE"    // #nosec G101 -- variable name, not a credential
 	EnvTokenCommand  = "OANDA_API_TOKEN_COMMAND" // #nosec G101 -- variable name, not a credential
@@ -165,6 +166,14 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		}
 		return a.fail(usagef("unknown command %q; run 'oandactl help'", strings.Join(path, " ")))
 	}
+
+	getenv, err := a.resolveGetenv()
+	if err != nil {
+		return a.fail(err)
+	}
+	runApp := *a
+	runApp.Getenv = getenv
+	a = &runApp
 
 	var g globals
 	fs := flag.NewFlagSet(cmd.Name(), flag.ContinueOnError)
@@ -622,7 +631,8 @@ func (a *App) printUsage(w io.Writer, cmds []*Command, prefix []string) {
 		_, _ = fmt.Fprint(w, `  schema                             Print a JSON description of all commands
   version                            Print the version
 
-Configuration (environment):
+Configuration (environment, or ~/.config/oandactl/oandactl.env):
+  OANDA_ENV_FILE                           Env file with OANDA_* settings (default ~/.config/oandactl/oandactl.env, chmod 600)
   OANDA_API_TOKEN / OANDA_API_TOKEN_FILE   API token (never passed as a flag)
   OANDA_API_TOKEN_COMMAND                  Credential helper that prints the token
   OANDA_ACCOUNT_ID                         Default account ID

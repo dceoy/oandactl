@@ -1,0 +1,185 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) { return 0, errors.New("boom") }
+
+func TestEnvFilePath(t *testing.T) {
+	t.Run("explicit", func(t *testing.T) {
+		p, explicit := envFilePath(func(k string) string {
+			if k == EnvEnvFile {
+				return " /tmp/custom.env "
+			}
+			return "/ignored"
+		})
+		if p != "/tmp/custom.env" || !explicit {
+			t.Fatalf("got (%q, %v), want (/tmp/custom.env, true)", p, explicit)
+		}
+	})
+	t.Run("xdg", func(t *testing.T) {
+		p, explicit := envFilePath(func(k string) string {
+			if k == "XDG_CONFIG_HOME" {
+				return "/xdg"
+			}
+			return ""
+		})
+		want := filepath.Join("/xdg", "oandactl", "oandactl.env")
+		if p != want || explicit {
+			t.Fatalf("got (%q, %v), want (%q, false)", p, explicit, want)
+		}
+	})
+	t.Run("home", func(t *testing.T) {
+		p, explicit := envFilePath(func(k string) string {
+			if k == "HOME" {
+				return "/home/u"
+			}
+			return ""
+		})
+		want := filepath.Join("/home/u", ".config", "oandactl", "oandactl.env")
+		if p != want || explicit {
+			t.Fatalf("got (%q, %v), want (%q, false)", p, explicit, want)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		p, explicit := envFilePath(func(string) string { return "" })
+		if p != "" || explicit {
+			t.Fatalf("got (%q, %v), want (\"\", false)", p, explicit)
+		}
+	})
+}
+
+func TestParseEnvFile(t *testing.T) {
+	input := strings.Join([]string{
+		"",
+		"# comment",
+		"export OANDA_ENVIRONMENT=live",
+		`OANDA_API_TOKEN="tok-123"`,
+		`OANDA_ACCOUNT_ID='101-004-1234567-001'`,
+		"OANDA_ALLOW_LIVE = true",
+		"INVALID_LINE_WITHOUT_EQUALS",
+		"PATH=/evil/bin",
+		"OTHER_VAR=ignored",
+	}, "\n")
+	got, err := parseEnvFile(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := map[string]string{
+		EnvEnvironment: "live",
+		EnvToken:       "tok-123",
+		EnvAccount:     testAccount,
+		EnvAllowLive:   "true",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+
+	if _, err := parseEnvFile(errReader{}); err == nil {
+		t.Fatal("expected read error")
+	}
+	if _, err := parseEnvFile(strings.NewReader(strings.Repeat("a", (64<<10)+1))); err == nil {
+		t.Fatal("expected size limit error")
+	}
+}
+
+func TestLoadEnvFileValidation(t *testing.T) {
+	dir := t.TempDir()
+
+	// Default missing file is ignored.
+	got, err := loadEnvFile(filepath.Join(dir, "missing.env"), false)
+	if err != nil || got != nil {
+		t.Fatalf("missing default file: got (%v, %v), want (nil, nil)", got, err)
+	}
+
+	// Explicit missing file fails closed.
+	if _, err := loadEnvFile(filepath.Join(dir, "missing.env"), true); err == nil {
+		t.Fatal("expected error for explicit missing env file")
+	}
+
+	// Directory is rejected.
+	if _, err := loadEnvFile(dir, true); err == nil {
+		t.Fatal("expected error for directory env file")
+	}
+
+	// Loose permissions are rejected with PolicyError.
+	loose := filepath.Join(dir, "loose.env")
+	if err := os.WriteFile(loose, []byte("OANDA_ENVIRONMENT=live\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = loadEnvFile(loose, false)
+	var pe *PolicyError
+	if !errors.As(err, &pe) {
+		t.Fatalf("expected PolicyError for 0644 file, got %T: %v", err, err)
+	}
+}
+
+func TestEnvFileIntegrationLiveWithoutFlagsOrWrapper(t *testing.T) {
+	h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+	home := t.TempDir()
+	cfgDir := filepath.Join(home, ".config", "oandactl")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	envContent := strings.Join([]string{
+		"OANDA_API_TOKEN=file-token",
+		"OANDA_ACCOUNT_ID=" + testAccount,
+		"OANDA_ENVIRONMENT=live",
+		"OANDA_ALLOW_LIVE=true",
+		"OANDA_API_URL=" + h.srv.URL,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(cfgDir, "oandactl.env"), []byte(envContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only HOME is set in process env; all OANDA_* settings come from ~/.config/oandactl/oandactl.env.
+	// Process env override is verified via OANDA_API_TOKEN.
+	h.env = map[string]string{
+		"HOME":   home,
+		EnvToken: "override-token",
+	}
+	code := h.app("").Run(context.Background(), []string{"position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"})
+	if code != ExitOK {
+		t.Fatalf("exit %d: %s", code, h.stderr.String())
+	}
+	if h.calls.Load() != 1 {
+		t.Fatalf("calls = %d, want 1", h.calls.Load())
+	}
+	if got := h.last.Load().Header.Get("Authorization"); got != "Bearer override-token" {
+		t.Errorf("Authorization = %q, want Bearer override-token", got)
+	}
+
+	// Empty env file falls back cleanly.
+	emptyFile := filepath.Join(home, "empty.env")
+	if err := os.WriteFile(emptyFile, []byte("# only comments\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.env = map[string]string{
+		EnvEnvFile: emptyFile,
+		EnvToken:   "tok",
+		EnvAccount: testAccount,
+		EnvAPIURL:  h.srv.URL,
+	}
+	if code := h.run("account", "summary"); code != ExitOK {
+		t.Fatalf("empty env file exit %d: %s", code, h.stderr.String())
+	}
+
+	// Explicit invalid env file fails in Run.
+	h.env = map[string]string{EnvEnvFile: filepath.Join(home, "nope.env")}
+	if code := h.run("account", "summary"); code != ExitUsage {
+		t.Fatalf("missing explicit env file exit %d, want %d", code, ExitUsage)
+	}
+}

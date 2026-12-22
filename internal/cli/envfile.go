@@ -1,0 +1,98 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+// resolveGetenv returns a lookup function that checks the process environment
+// first and falls back to OANDA_* variables loaded from an env file.
+func (a *App) resolveGetenv() (func(string) string, error) {
+	path, explicit := envFilePath(a.Getenv)
+	if path == "" {
+		return a.Getenv, nil
+	}
+	fileEnv, err := loadEnvFile(path, explicit)
+	if err != nil {
+		return nil, err
+	}
+	if len(fileEnv) == 0 {
+		return a.Getenv, nil
+	}
+	return func(k string) string {
+		if v := a.Getenv(k); v != "" {
+			return v
+		}
+		return fileEnv[k]
+	}, nil
+}
+
+func envFilePath(getenv func(string) string) (string, bool) {
+	if p := strings.TrimSpace(getenv(EnvEnvFile)); p != "" {
+		return p, true
+	}
+	if xdg := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); xdg != "" {
+		return filepath.Join(xdg, "oandactl", "oandactl.env"), false
+	}
+	if home := strings.TrimSpace(getenv("HOME")); home != "" {
+		return filepath.Join(home, ".config", "oandactl", "oandactl.env"), false
+	}
+	return "", false
+}
+
+func loadEnvFile(path string, explicit bool) (map[string]string, error) {
+	f, err := os.Open(filepath.Clean(path)) // #nosec G304 -- operator-configured env file, permission-checked below
+	if err != nil {
+		if !explicit && errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, usagef("cannot open env file: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, usagef("env file must be a regular file")
+	}
+	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
+		return nil, &PolicyError{Msg: fmt.Sprintf("env file %s is accessible by other users (mode %04o); run: chmod 600 %s", path, st.Mode().Perm(), path)}
+	}
+	return parseEnvFile(f)
+}
+
+func parseEnvFile(r io.Reader) (map[string]string, error) {
+	const limit = 64 << 10
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, usagef("cannot read env file: %v", err)
+	}
+	if len(b) > limit {
+		return nil, usagef("env file exceeds 64 KiB")
+	}
+	vals := map[string]string{}
+	for line := range strings.SplitSeq(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimSpace(strings.TrimPrefix(line, "export "))
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		if !strings.HasPrefix(k, "OANDA_") {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			v = v[1 : len(v)-1]
+		}
+		vals[k] = v
+	}
+	return vals, nil
+}
