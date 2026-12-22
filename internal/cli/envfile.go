@@ -12,7 +12,8 @@ import (
 
 // resolveGetenv returns a lookup function that applies OANDA_* values from the
 // env file over process environment defaults while keeping fail-closed policy
-// guardrails from the process environment and never mixing token sources.
+// guardrails, OANDA_ENVIRONMENT, and OANDA_ACCOUNT_ID from the process
+// environment and never mixing token sources.
 func (a *App) resolveGetenv() (func(string) string, error) {
 	path, explicit := envFilePath(a.Getenv)
 	if path == "" {
@@ -27,7 +28,7 @@ func (a *App) resolveGetenv() (func(string) string, error) {
 	}
 	fileHasToken := hasTokenSource(fileEnv)
 	return func(k string) string {
-		if isPolicyGuardrail(k) {
+		if isPolicyGuardrail(k) || isProcessPreferred(k) {
 			if v := a.Getenv(k); v != "" {
 				return v
 			}
@@ -45,6 +46,12 @@ func (a *App) resolveGetenv() (func(string) string, error) {
 
 func isPolicyGuardrail(k string) bool {
 	return k == EnvReadOnly || k == EnvRequirePlan || k == EnvMaxOrderUnits
+}
+
+// isProcessPreferred reports keys bound to the target account/environment:
+// when the process env sets them, the env file must not redirect the target.
+func isProcessPreferred(k string) bool {
+	return k == EnvEnvironment || k == EnvAccount
 }
 
 func isTokenSource(k string) bool {

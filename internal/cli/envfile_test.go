@@ -191,3 +191,42 @@ func TestEnvFileIntegrationLiveWithoutFlagsOrWrapper(t *testing.T) {
 		t.Fatalf("missing explicit env file exit %d, want %d", code, ExitUsage)
 	}
 }
+
+func TestEnvFileProcessEnvironmentBinding(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "oandactl.env")
+	content := strings.Join([]string{
+		"OANDA_ENVIRONMENT=live",
+		"OANDA_ACCOUNT_ID=101-004-9999999-001",
+		"OANDA_API_TOKEN=file-token",
+	}, "\n") + "\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Getenv: func(k string) string {
+		switch k {
+		case EnvEnvFile:
+			return envPath
+		case EnvEnvironment:
+			return "practice"
+		case EnvAccount:
+			return testAccount
+		case EnvToken:
+			return "process-token"
+		}
+		return ""
+	}}
+	getenv, err := app.resolveGetenv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := getenv(EnvEnvironment); got != "practice" {
+		t.Errorf("OANDA_ENVIRONMENT = %q, want practice (process wins over file)", got)
+	}
+	if got := getenv(EnvAccount); got != testAccount {
+		t.Errorf("OANDA_ACCOUNT_ID = %q, want %q (process wins over file)", got, testAccount)
+	}
+	if got := getenv(EnvToken); got != "file-token" {
+		t.Errorf("OANDA_API_TOKEN = %q, want file-token (file token source stays atomic)", got)
+	}
+}
