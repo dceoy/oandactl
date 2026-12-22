@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 )
 
 // resolveGetenv returns a lookup function that applies OANDA_* values from the
@@ -125,15 +126,17 @@ func parseEnvFile(r io.Reader) (map[string]string, error) {
 	// that assignment, including a fail-closed policy guardrail.
 	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	vals := map[string]string{}
-	for line := range strings.SplitSeq(string(b), "\n") {
+	for i, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSuffix(line, "\r")
-		s := strings.Trim(line, " \t")
+		// Unicode trim: a leading NBSP from a copied line must not
+		// leave a stray prefix on the key, as TrimSpace did before.
+		s := strings.TrimSpace(line)
 		if s == "" || strings.HasPrefix(s, "#") {
 			continue
 		}
 		// Shell-style `export` prefix: separator is any run of blanks.
 		if rest, found := strings.CutPrefix(s, "export"); found && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
-			s = strings.TrimLeft(rest, " \t")
+			s = strings.TrimLeftFunc(rest, unicode.IsSpace)
 			if s == "" || strings.HasPrefix(s, "#") {
 				continue
 			}
@@ -143,27 +146,27 @@ func parseEnvFile(r io.Reader) (map[string]string, error) {
 			// A line that looks like an OANDA_* assignment but cannot
 			// be parsed must fail closed, never be silently dropped.
 			if looksLikeOandaKey(s) {
-				return nil, usagef("malformed env file line %q: missing '='", line)
+				return nil, usagef("malformed env file line %d: missing '='", i+1)
 			}
 			continue
 		}
-		k = strings.Trim(k, " \t")
+		k = strings.TrimSpace(k)
 		if !isEnvKey(k) {
 			if looksLikeOandaKey(k) {
-				return nil, usagef("malformed env file line %q: invalid key", line)
+				return nil, usagef("malformed env file line %d: invalid key", i+1)
 			}
 			continue
 		}
 		if !strings.HasPrefix(k, "OANDA_") {
 			continue
 		}
-		v = strings.Trim(v, " \t")
+		v = strings.TrimSpace(v)
 		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
 			v = v[1 : len(v)-1]
-		} else if strings.ContainsAny(v, " \t") {
+		} else if strings.ContainsFunc(v, unicode.IsSpace) {
 			// An unquoted value carrying blanks (typically a trailing
 			// comment) is ambiguous; fail closed instead of guessing.
-			return nil, usagef("malformed env file line %q: unquoted value contains whitespace", line)
+			return nil, usagef("malformed env file line %d: unquoted value contains whitespace", i+1)
 		}
 		if v == "" {
 			continue

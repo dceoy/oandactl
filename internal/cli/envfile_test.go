@@ -102,6 +102,7 @@ func TestParseEnvFileGrammar(t *testing.T) {
 		{"export-tab", "export\tOANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
 		{"export-multi-blank", "export  \t OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
 		{"leading-blanks", " \t OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
+		{"leading-nbsp", "\u00a0OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
 		{"blanks-around-equals", "OANDA_READ_ONLY \t = \t true", map[string]string{EnvReadOnly: "true"}},
 		{"quoted-value", `OANDA_API_TOKEN="tok # not-a-comment"`, map[string]string{EnvToken: "tok # not-a-comment"}},
 		{"single-quoted-value", `OANDA_API_TOKEN='tok # x'`, map[string]string{EnvToken: "tok # x"}},
@@ -149,10 +150,31 @@ func TestParseEnvFileGrammar(t *testing.T) {
 	}
 	for _, tc := range invalid {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := parseEnvFile(strings.NewReader(tc.input)); err == nil {
+			_, err := parseEnvFile(strings.NewReader(tc.input))
+			if err == nil {
 				t.Fatalf("expected usage error for %q", tc.input)
 			}
+			if strings.Contains(err.Error(), tc.input) {
+				t.Fatalf("error echoes raw env file line: %v", err)
+			}
 		})
+	}
+}
+
+func TestEnvFileNBSPKeepsReadOnlyGuardrail(t *testing.T) {
+	h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "oandactl.env")
+	content := "\u00a0OANDA_READ_ONLY=true\nOANDA_ENVIRONMENT=live\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.env[EnvEnvFile] = envPath
+	if code := h.run("position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"); code != ExitPolicy {
+		t.Fatalf("NBSP read-only: exit %d, want %d (stderr: %s)", code, ExitPolicy, h.stderr.String())
+	}
+	if h.calls.Load() != 0 {
+		t.Fatalf("NBSP read-only: %d HTTP calls, want 0", h.calls.Load())
 	}
 }
 
