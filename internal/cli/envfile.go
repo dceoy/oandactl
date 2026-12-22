@@ -126,22 +126,44 @@ func parseEnvFile(r io.Reader) (map[string]string, error) {
 	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	vals := map[string]string{}
 	for line := range strings.SplitSeq(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+		line = strings.TrimSuffix(line, "\r")
+		s := strings.Trim(line, " \t")
+		if s == "" || strings.HasPrefix(s, "#") {
 			continue
 		}
-		line = strings.TrimSpace(strings.TrimPrefix(line, "export "))
-		k, v, ok := strings.Cut(line, "=")
+		// Shell-style `export` prefix: separator is any run of blanks.
+		if rest, found := strings.CutPrefix(s, "export"); found && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
+			s = strings.TrimLeft(rest, " \t")
+			if s == "" || strings.HasPrefix(s, "#") {
+				continue
+			}
+		}
+		k, v, ok := strings.Cut(s, "=")
 		if !ok {
+			// A line that looks like an OANDA_* assignment but cannot
+			// be parsed must fail closed, never be silently dropped.
+			if looksLikeOandaKey(s) {
+				return nil, usagef("malformed env file line %q: missing '='", line)
+			}
 			continue
 		}
-		k = strings.TrimSpace(k)
+		k = strings.Trim(k, " \t")
+		if !isEnvKey(k) {
+			if looksLikeOandaKey(k) {
+				return nil, usagef("malformed env file line %q: invalid key", line)
+			}
+			continue
+		}
 		if !strings.HasPrefix(k, "OANDA_") {
 			continue
 		}
-		v = strings.TrimSpace(v)
+		v = strings.Trim(v, " \t")
 		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
 			v = v[1 : len(v)-1]
+		} else if strings.ContainsAny(v, " \t") {
+			// An unquoted value carrying blanks (typically a trailing
+			// comment) is ambiguous; fail closed instead of guessing.
+			return nil, usagef("malformed env file line %q: unquoted value contains whitespace", line)
 		}
 		if v == "" {
 			continue
@@ -149,4 +171,31 @@ func parseEnvFile(r io.Reader) (map[string]string, error) {
 		vals[k] = v
 	}
 	return vals, nil
+}
+
+// looksLikeOandaKey reports whether s could be an OANDA_* key as typed
+// loosely: it starts with `OANDA`, followed by nothing or a `_` or `-`
+// (a mistyped separator such as `OANDA-READ_ONLY`). Callers pass the
+// line with blanks and any `export` prefix already stripped.
+func looksLikeOandaKey(s string) bool {
+	if !strings.HasPrefix(s, "OANDA") {
+		return false
+	}
+	rest := s[len("OANDA"):]
+	return rest == "" || strings.ContainsAny(rest, "_-")
+}
+
+func isEnvKey(k string) bool {
+	if k == "" {
+		return false
+	}
+	for i, c := range []byte(k) {
+		switch {
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c == '_':
+		case c >= '0' && c <= '9' && i > 0:
+		default:
+			return false
+		}
+	}
+	return true
 }

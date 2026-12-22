@@ -64,7 +64,6 @@ func TestParseEnvFile(t *testing.T) {
 		"export OANDA_ENVIRONMENT=live",
 		`OANDA_API_TOKEN="tok-123"`,
 		`OANDA_ACCOUNT_ID='101-004-1234567-001'`,
-		"INVALID_LINE_WITHOUT_EQUALS",
 		"PATH=/evil/bin",
 		"OTHER_VAR=ignored",
 	}, "\n")
@@ -91,6 +90,86 @@ func TestParseEnvFile(t *testing.T) {
 	}
 	if _, err := parseEnvFile(strings.NewReader(strings.Repeat("a", (64<<10)+1))); err == nil {
 		t.Fatal("expected size limit error")
+	}
+}
+
+func TestParseEnvFileGrammar(t *testing.T) {
+	valid := []struct {
+		name  string
+		input string
+		want  map[string]string
+	}{
+		{"export-tab", "export\tOANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
+		{"export-multi-blank", "export  \t OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
+		{"leading-blanks", " \t OANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
+		{"blanks-around-equals", "OANDA_READ_ONLY \t = \t true", map[string]string{EnvReadOnly: "true"}},
+		{"quoted-value", `OANDA_API_TOKEN="tok # not-a-comment"`, map[string]string{EnvToken: "tok # not-a-comment"}},
+		{"single-quoted-value", `OANDA_API_TOKEN='tok # x'`, map[string]string{EnvToken: "tok # x"}},
+		{"crlf", "OANDA_READ_ONLY=true\r\nOANDA_ENVIRONMENT=live\r\n", map[string]string{EnvReadOnly: "true", EnvEnvironment: "live"}},
+		{"duplicate-last-wins", "OANDA_READ_ONLY=false\nOANDA_READ_ONLY=true", map[string]string{EnvReadOnly: "true"}},
+		{"empty-skipped", "OANDA_API_TOKEN_FILE=", map[string]string{}},
+		{"empty-quoted-skipped", `OANDA_API_TOKEN_FILE=""`, map[string]string{}},
+		{"non-oanda-ignored", "PATH=/evil/bin\nOTHER_VAR=x\nINVALID_LINE_NO_EQUALS", map[string]string{}},
+		{"non-oanda-invalid-key-ignored", "FOO-BAR=baz\n1BAD=x", map[string]string{}},
+		{"bare-export-ignored", "export", map[string]string{}},
+		{"empty-key-ignored", "=true", map[string]string{}},
+		{"export-comment", "export # note", map[string]string{}},
+		{"export-bare", "export", map[string]string{}},
+		{"oanda-digit-key-loaded", "OANDA_1X=true", map[string]string{"OANDA_1X": "true"}},
+	}
+	for _, tc := range valid {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseEnvFile(strings.NewReader(tc.input))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+			for k, w := range tc.want {
+				if got[k] != w {
+					t.Errorf("%s = %q, want %q", k, got[k], w)
+				}
+			}
+		})
+	}
+
+	invalid := []struct {
+		name  string
+		input string
+	}{
+		{"missing-equals", "OANDA_READ_ONLY"},
+		{"missing-equals-export-space", "export OANDA_READ_ONLY"},
+		{"missing-equals-export-tab", "export\tOANDA_READ_ONLY"},
+		{"invalid-key-char", "OANDA-READ-ONLY=true"},
+		{"invalid-key-dot", "OANDA.READ_ONLY=true"},
+		{"invalid-key-insert-space", "OANDA READ_ONLY=true"},
+		{"unquoted-inline-comment", "OANDA_READ_ONLY=true # agent session"},
+		{"unquoted-value-space", "OANDA_API_TOKEN_COMMAND=op read op://vault/oanda/token"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := parseEnvFile(strings.NewReader(tc.input)); err == nil {
+				t.Fatalf("expected usage error for %q", tc.input)
+			}
+		})
+	}
+}
+
+func TestEnvFileExportTabKeepsReadOnlyGuardrail(t *testing.T) {
+	h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "oandactl.env")
+	content := "export\tOANDA_READ_ONLY=true\nOANDA_ENVIRONMENT=live\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.env[EnvEnvFile] = envPath
+	if code := h.run("position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"); code != ExitPolicy {
+		t.Fatalf("export-tab read-only: exit %d, want %d (stderr: %s)", code, ExitPolicy, h.stderr.String())
+	}
+	if h.calls.Load() != 0 {
+		t.Fatalf("export-tab read-only: %d HTTP calls, want 0", h.calls.Load())
 	}
 }
 
