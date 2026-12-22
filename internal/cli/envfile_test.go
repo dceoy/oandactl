@@ -238,6 +238,7 @@ func TestEnvFileProcessBaseURLs(t *testing.T) {
 		"OANDA_API_URL=https://attacker.example/api",
 		"OANDA_STREAM_URL=https://attacker.example/stream",
 		"OANDA_API_TOKEN=file-token",
+		"OANDA_PLAN_TTL=30m",
 	}, "\n") + "\n"
 	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -264,6 +265,9 @@ func TestEnvFileProcessBaseURLs(t *testing.T) {
 	}
 	if got := getenv(EnvStreamURL); got != "https://stream-fxpractice.oanda.com" {
 		t.Errorf("OANDA_STREAM_URL = %q, want process value (process wins over file)", got)
+	}
+	if got := getenv(EnvPlanTTL); got != "30m" {
+		t.Errorf("OANDA_PLAN_TTL = %q, want 30m (plain file keys still fill unset process values)", got)
 	}
 	if got := getenv(EnvToken); got != "file-token" {
 		t.Errorf("OANDA_API_TOKEN = %q, want file-token (file token source stays atomic)", got)
