@@ -86,9 +86,16 @@ type globals struct {
 	verbose   bool
 }
 
-func (a *App) envBool(name string) bool {
-	b, _ := strconv.ParseBool(strings.TrimSpace(a.Getenv(name)))
-	return b
+func (a *App) envBool(name string) (bool, error) {
+	raw := a.Getenv(name)
+	if strings.TrimSpace(raw) == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(strings.TrimSpace(raw))
+	if err != nil {
+		return false, usagef("%s: invalid boolean value %q", name, raw)
+	}
+	return b, nil
 }
 
 func (a *App) registerGlobals(fs *flag.FlagSet, g *globals) {
@@ -319,11 +326,19 @@ func (a *App) newEnv(cmd *Command, cfg globals) (*Env, error) {
 	if err != nil {
 		return nil, usagef("%v", err)
 	}
+	readOnly, err := a.envBool(EnvReadOnly)
+	if err != nil {
+		return nil, err
+	}
+	requirePlan, err := a.envBool(EnvRequirePlan)
+	if err != nil {
+		return nil, err
+	}
 	if cmd.Mutating {
 		switch {
-		case (cfg.readOnly || a.envBool(EnvReadOnly)) && !cfg.dryRun:
+		case (cfg.readOnly || readOnly) && !cfg.dryRun:
 			return nil, &PolicyError{Msg: "read-only mode is enabled (--read-only / " + EnvReadOnly + "); state-changing commands are refused"}
-		case cfg.confirm == "" && !cfg.dryRun && a.envBool(EnvRequirePlan):
+		case cfg.confirm == "" && !cfg.dryRun && requirePlan:
 			return nil, &PolicyError{Msg: EnvRequirePlan + " is set; preview with --dry-run and pass its planHash with --confirm-plan"}
 		}
 	} else if cfg.confirm != "" {

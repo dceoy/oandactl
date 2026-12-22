@@ -123,6 +123,9 @@ func parseEnvFile(r io.Reader) (map[string]string, error) {
 		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
 			v = v[1 : len(v)-1]
 		}
+		if v == "" {
+			continue
+		}
 		vals[k] = v
 	}
 	return vals, nil

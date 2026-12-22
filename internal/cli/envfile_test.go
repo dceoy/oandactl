@@ -273,3 +273,73 @@ func TestEnvFileProcessBaseURLs(t *testing.T) {
 		t.Errorf("OANDA_API_TOKEN = %q, want file-token (file token source stays atomic)", got)
 	}
 }
+
+func TestInvalidPolicyBooleanFailsClosed(t *testing.T) {
+	for _, key := range []string{EnvReadOnly, EnvRequirePlan} {
+		t.Run(key, func(t *testing.T) {
+			h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+			dir := t.TempDir()
+			envPath := filepath.Join(dir, "oandactl.env")
+			content := "OANDA_READ_ONLY=true # agent session\nOANDA_REQUIRE_CONFIRM_PLAN=yes\n"
+			if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h.env[EnvEnvFile] = envPath
+			h.env[key] = "tru" // invalid process value also fails closed
+			if code := h.run("position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"); code != ExitUsage {
+				t.Fatalf("%s invalid value: exit %d, want %d (stderr: %s)", key, code, ExitUsage, h.stderr.String())
+			}
+			if h.calls.Load() != 0 {
+				t.Fatalf("%s invalid value: %d HTTP calls, want 0", key, h.calls.Load())
+			}
+		})
+	}
+	t.Run("both-invalid", func(t *testing.T) {
+		h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+		h.env[EnvReadOnly] = "tru"
+		h.env[EnvRequirePlan] = "yes"
+		if code := h.run("position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"); code != ExitUsage {
+			t.Fatalf("both invalid: exit %d, want %d (stderr: %s)", code, ExitUsage, h.stderr.String())
+		}
+		if h.calls.Load() != 0 {
+			t.Fatalf("both invalid: %d HTTP calls, want 0", h.calls.Load())
+		}
+	})
+	t.Run("file-only-invalid", func(t *testing.T) {
+		h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+		dir := t.TempDir()
+		envPath := filepath.Join(dir, "oandactl.env")
+		if err := os.WriteFile(envPath, []byte("OANDA_REQUIRE_CONFIRM_PLAN=yes\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.env[EnvEnvFile] = envPath
+		if code := h.run("position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"); code != ExitUsage {
+			t.Fatalf("file-only invalid: exit %d, want %d (stderr: %s)", code, ExitUsage, h.stderr.String())
+		}
+		if h.calls.Load() != 0 {
+			t.Fatalf("file-only invalid: %d HTTP calls, want 0", h.calls.Load())
+		}
+	})
+}
+
+func TestEmptyFileTokenSettingKeepsProcessCredentials(t *testing.T) {
+	h := newHarness(t, okJSON(`{"longOrderFillTransaction":{"id":"55"}}`))
+	dir := t.TempDir()
+	tokenPath := filepath.Join(dir, "token")
+	if err := os.WriteFile(tokenPath, []byte("process-file-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	envPath := filepath.Join(dir, "oandactl.env")
+	if err := os.WriteFile(envPath, []byte("OANDA_API_TOKEN_FILE=\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.env[EnvEnvFile] = envPath
+	h.env[EnvTokenFile] = tokenPath
+	h.env[EnvToken] = "process-token"
+	if code := h.run("position", "close", "--instrument", "USD_CHF", "--long-units", "ALL"); code != ExitOK {
+		t.Fatalf("exit %d: %s", code, h.stderr.String())
+	}
+	if got := h.last.Load().Header.Get("Authorization"); got != "Bearer process-file-token" {
+		t.Errorf("Authorization = %q, want Bearer process-file-token (empty file token setting must not switch credentials)", got)
+	}
+}
