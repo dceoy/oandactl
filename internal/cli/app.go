@@ -39,12 +39,12 @@ const (
 
 // Environment variables.
 const (
+	EnvEnvFile       = "OANDA_ENV_FILE"
 	EnvToken         = "OANDA_API_TOKEN"         // #nosec G101 -- variable name, not a credential
 	EnvTokenFile     = "OANDA_API_TOKEN_FILE"    // #nosec G101 -- variable name, not a credential
 	EnvTokenCommand  = "OANDA_API_TOKEN_COMMAND" // #nosec G101 -- variable name, not a credential
 	EnvAccount       = "OANDA_ACCOUNT_ID"
 	EnvEnvironment   = "OANDA_ENVIRONMENT"
-	EnvAllowLive     = "OANDA_ALLOW_LIVE"
 	EnvReadOnly      = "OANDA_READ_ONLY"
 	EnvRequirePlan   = "OANDA_REQUIRE_CONFIRM_PLAN"
 	EnvPlanTTL       = "OANDA_PLAN_TTL"
@@ -62,13 +62,17 @@ type App struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Getenv func(string) string
+	// LookupEnv optionally reports whether a variable is present in the
+	// process environment at all, including when set to an empty value.
+	// It defaults to os.LookupEnv.
+	LookupEnv func(string) (string, bool)
 	// Pretty forces pretty or compact JSON; nil means auto (pretty on a TTY).
 	Pretty *bool
 }
 
 // New returns an App bound to the process's stdio and environment.
 func New() *App {
-	return &App{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv}
+	return &App{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, LookupEnv: os.LookupEnv}
 }
 
 // globals are flags accepted by every command.
@@ -82,14 +86,20 @@ type globals struct {
 	pretty    bool
 	compact   bool
 	dryRun    bool
-	allowLive bool
 	readOnly  bool
 	verbose   bool
 }
 
-func (a *App) envBool(name string) bool {
-	b, _ := strconv.ParseBool(strings.TrimSpace(a.Getenv(name)))
-	return b
+func (a *App) envBool(name string) (bool, error) {
+	raw := a.Getenv(name)
+	if strings.TrimSpace(raw) == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(strings.TrimSpace(raw))
+	if err != nil {
+		return false, usagef("%s: invalid boolean value %q", name, raw)
+	}
+	return b, nil
 }
 
 func (a *App) registerGlobals(fs *flag.FlagSet, g *globals) {
@@ -100,7 +110,6 @@ func (a *App) registerGlobals(fs *flag.FlagSet, g *globals) {
 	fs.BoolVar(&g.pretty, "pretty", false, "Pretty-print JSON output")
 	fs.BoolVar(&g.compact, "compact", false, "Compact JSON output")
 	fs.BoolVar(&g.dryRun, "dry-run", false, "Print the request that would be sent instead of sending it")
-	fs.BoolVar(&g.allowLive, "allow-live", a.envBool(EnvAllowLive), "Allow state-changing requests in the live environment (env "+EnvAllowLive+")")
 	// The flag can only add protection: OANDA_READ_ONLY=true is enforced in newEnv
 	// and cannot be revoked with --read-only=false.
 	fs.BoolVar(&g.readOnly, "read-only", false, "Refuse state-changing execution; --dry-run is allowed (env "+EnvReadOnly+"=true always applies)")
@@ -165,6 +174,14 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		}
 		return a.fail(usagef("unknown command %q; run 'oandactl help'", strings.Join(path, " ")))
 	}
+
+	getenv, err := a.resolveGetenv()
+	if err != nil {
+		return a.fail(err)
+	}
+	runApp := *a
+	runApp.Getenv = getenv
+	a = &runApp
 
 	var g globals
 	fs := flag.NewFlagSet(cmd.Name(), flag.ContinueOnError)
@@ -313,13 +330,19 @@ func (a *App) newEnv(cmd *Command, cfg globals) (*Env, error) {
 	if err != nil {
 		return nil, usagef("%v", err)
 	}
+	readOnly, err := a.envBool(EnvReadOnly)
+	if err != nil {
+		return nil, err
+	}
+	requirePlan, err := a.envBool(EnvRequirePlan)
+	if err != nil {
+		return nil, err
+	}
 	if cmd.Mutating {
 		switch {
-		case (cfg.readOnly || a.envBool(EnvReadOnly)) && !cfg.dryRun:
+		case (cfg.readOnly || readOnly) && !cfg.dryRun:
 			return nil, &PolicyError{Msg: "read-only mode is enabled (--read-only / " + EnvReadOnly + "); state-changing commands are refused"}
-		case oenv == oanda.Live && !cfg.allowLive && !cfg.dryRun:
-			return nil, &PolicyError{Msg: "refusing a state-changing request in the live environment; pass --allow-live or set " + EnvAllowLive + "=true"}
-		case cfg.confirm == "" && !cfg.dryRun && a.envBool(EnvRequirePlan):
+		case cfg.confirm == "" && !cfg.dryRun && requirePlan:
 			return nil, &PolicyError{Msg: EnvRequirePlan + " is set; preview with --dry-run and pass its planHash with --confirm-plan"}
 		}
 	} else if cfg.confirm != "" {
@@ -622,12 +645,12 @@ func (a *App) printUsage(w io.Writer, cmds []*Command, prefix []string) {
 		_, _ = fmt.Fprint(w, `  schema                             Print a JSON description of all commands
   version                            Print the version
 
-Configuration (environment):
+Configuration (environment, or ~/.config/oandactl/oandactl.env):
+  OANDA_ENV_FILE                           Env file with OANDA_* settings (default ~/.config/oandactl/oandactl.env, chmod 600)
   OANDA_API_TOKEN / OANDA_API_TOKEN_FILE   API token (never passed as a flag)
   OANDA_API_TOKEN_COMMAND                  Credential helper that prints the token
   OANDA_ACCOUNT_ID                         Default account ID
   OANDA_ENVIRONMENT                        practice (default) or live
-  OANDA_ALLOW_LIVE=true                    Allow trading in the live environment
   OANDA_READ_ONLY=true                     Refuse state-changing execution (not dry runs)
   OANDA_MAX_ORDER_UNITS                    Reject orders larger than this
   OANDA_REQUIRE_CONFIRM_PLAN=true          Require --confirm-plan for trading
@@ -643,7 +666,7 @@ Run 'oandactl <group> <command> --help' for flags.
 func (a *App) printCommandHelp(w io.Writer, cmd *Command, fs *flag.FlagSet) {
 	_, _ = fmt.Fprintf(w, "%s\n\nUsage:\n  oandactl %s [--flags]\n\n", cmd.Summary, cmd.Name())
 	if cmd.Mutating {
-		_, _ = fmt.Fprint(w, "This command changes account state. Execution is refused in read-only mode\nand, in the live environment, unless --allow-live is given. --dry-run is allowed.\n\n")
+		_, _ = fmt.Fprint(w, "This command changes account state. Execution is refused in read-only mode;\n--dry-run is allowed.\n\n")
 	}
 	if len(cmd.Params) > 0 {
 		_, _ = fmt.Fprintln(w, "Flags:")

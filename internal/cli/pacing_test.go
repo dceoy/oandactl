@@ -133,7 +133,7 @@ func TestCrossInvocationPacing(t *testing.T) {
 	commands := [][]string{
 		{"account", "summary"},
 		{"transaction", "stream", "--max-messages", "1", "--include-heartbeats", "--duration", "5s"},
-		{"order", "cancel", "--order", "123", "--env", "live", "--allow-live"},
+		{"order", "cancel", "--order", "123", "--env", "live"},
 	}
 	for _, parallel := range []bool{false, true} {
 		name := "sequential"
