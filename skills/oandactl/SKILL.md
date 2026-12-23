@@ -11,7 +11,7 @@ The CLI itself enforces the trading safeguards described below. Follow this skil
 
 ## Setup
 
-1. Check whether it is installed: `oandactl version`. If not, prefer a pinned binary from [GitHub Releases](https://github.com/dceoy/oandactl/releases) for Linux/macOS, amd64/arm64. Follow the [README binary installation instructions](../../README.md#pinned-binary-no-go-required), verify it against the release's `SHA256SUMS` before running it, and check that `oandactl version` matches the selected tag. Alternatively, with Go:
+1. Check whether it is installed: `oandactl version`. If not, prefer a pinned binary from [GitHub Releases](https://github.com/dceoy/oandactl/releases) for Linux/macOS, amd64/arm64. Follow the [README binary installation instructions](https://github.com/dceoy/oandactl#pinned-binary-no-go-required), verify it against the release's `SHA256SUMS` before running it, and check that `oandactl version` matches the selected tag. Alternatively, with Go:
 
    ```bash
    go install github.com/dceoy/oandactl@latest
@@ -46,7 +46,7 @@ In sandboxes where a broker holds the real credential, the runtime supplies `OAN
 ```bash
 oandactl help                      # all commands; [trading] marks state-changing ones
 oandactl order market --help       # flags of one command
-oandactl schema                    # machine-readable: commands and flags, plus globalFlags, with types, enums and defaults
+oandactl schema                    # machine-readable: commands and flags with types, enums and defaults; globalFlags with types and descriptions
 ```
 
 Prefer `oandactl schema` when you need exact flag names or allowed values.
@@ -78,7 +78,7 @@ OANDA allows at most 2 new connections per second per client, separate from its 
 - Never retry a state-changing command automatically. If a write fails or times out, check the account state first (`oandactl order pending`, `oandactl trade open`, `oandactl transaction since --id <ID>`) and ask the user before repeating it.
 - For continuous data, use a bounded stream (`--max-messages` / `--duration`) instead of polling in a loop.
 
-Instrument names use the `BASE_QUOTE` form in upper case, e.g. `EUR_USD`, `XAU_USD`, `SPX500_USD`. Granularities: `S5` … `M1`, `M5`, `M15`, `M30`, `H1`, `H4`, `D`, `W`, `M`. Times are RFC 3339, e.g. `2026-01-02T15:04:05Z`.
+Instrument names use the `BASE_QUOTE` form in upper case, e.g. `EUR_USD`, `XAU_USD`, `SPX500_USD`. Granularities: `S5`, `S10`, `S15`, `S30`, `M1`, `M2`, `M4`, `M5`, `M10`, `M15`, `M30`, `H1`, `H2`, `H3`, `H4`, `H6`, `H8`, `H12`, `D`, `W`, `M`. Times are RFC 3339, e.g. `2026-01-02T15:04:05Z`.
 
 ## Trading workflows (only on explicit user request)
 
@@ -126,4 +126,4 @@ Heartbeats are hidden unless `--include-heartbeats` is given; included heartbeat
 
 ## Related
 
-- The `oanda-v20-docs` skill looks up the official OANDA REST-V20 documentation (endpoint parameters, response fields, error codes).
+- When working in the `oandactl` repository, the `oanda-v20-docs` skill there looks up the official OANDA REST-V20 documentation (endpoint parameters, response fields, error codes).
