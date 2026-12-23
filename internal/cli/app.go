@@ -105,8 +105,8 @@ func (a *App) envBool(name string) (bool, error) {
 func (a *App) registerGlobals(fs *flag.FlagSet, g *globals) {
 	fs.StringVar(&g.account, "account", a.Getenv(EnvAccount), "Account ID (env "+EnvAccount+")")
 	fs.StringVar(&g.env, "env", envOr(a.Getenv(EnvEnvironment), "practice"), "Environment: practice or live (env "+EnvEnvironment+")")
-	fs.StringVar(&g.tokenFile, "token-file", a.Getenv(EnvTokenFile), "Read the API token from this file (env "+EnvTokenFile+"); otherwise "+EnvToken+" is used")
-	fs.DurationVar(&g.timeout, "timeout", 30*time.Second, "Per-request timeout")
+	fs.StringVar(&g.tokenFile, "token-file", a.Getenv(EnvTokenFile), "Read the API token from this file (env "+EnvTokenFile+"); otherwise "+EnvTokenCommand+", then "+EnvToken+" is used")
+	fs.DurationVar(&g.timeout, "timeout", 30*time.Second, "Per-request timeout (default 30s)")
 	fs.BoolVar(&g.pretty, "pretty", false, "Pretty-print JSON output")
 	fs.BoolVar(&g.compact, "compact", false, "Compact JSON output")
 	fs.BoolVar(&g.dryRun, "dry-run", false, "Print the request that would be sent instead of sending it")

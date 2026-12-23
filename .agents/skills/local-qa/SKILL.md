@@ -16,12 +16,7 @@ Run `scripts/qa.sh` relative to this skill's directory, not the shell's current 
   - `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`
   - `go install golang.org/x/vuln/cmd/govulncheck@v1.9.0`
   - `go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0`
-- If the script fails due to missing tooling (`command not found`, missing executable, or equivalent), install the missing tool(s) and rerun `scripts/qa.sh` from the skill directory.
-- Install tools using this order of preference:
-  1. Use the project's toolchain when applicable (`go install` for Go tools).
-  2. Use a system package manager (`brew` on macOS, `apt` on Debian/Ubuntu) when project-local install is not applicable.
-  3. Use language-specific installers as fallback (`uv`/`pipx`, `pnpm`/`npm`, etc.).
-- If multiple tools are missing, repeat install -> rerun until QA completes or you hit a blocker.
+- If `scripts/qa.sh` stops on another missing tool (it also uses `make`, `npx`, `uvx` and `actionlint`), install it, preferring `go install` for Go tools and a system package manager (`brew`, `apt`) otherwise, then rerun until QA completes or you hit a blocker.
 - If installation fails, requires unavailable privileges, or a scanner cannot reach its database (e.g. `govulncheck` without network access), report what was attempted, the exact failure, and stop.
 - If QA fails for another reason, fix the root cause and rerun until QA passes or a blocker is reached. Do not bypass or weaken checks.
 - Do not run unrelated commands; only run commands needed for QA, fixes, and missing-tool installation.
