@@ -41,6 +41,8 @@ func paceConnection(ctx context.Context, dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("connection pacing cache: %w", err)
 	}
+	// The path is a fixed name in the user's own cache directory.
+	// bearer:disable go_gosec_filesystem_filereadtaint
 	f, err := os.OpenFile(filepath.Join(dir, "connections"), os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- per-user cache state
 	if err != nil {
 		return fmt.Errorf("connection pacing state: %w", err)
