@@ -41,7 +41,7 @@ jobs:
     needs: validate-input
     permissions:
       contents: write
-    uses: dceoy/gha-for-devops/.github/workflows/go-package-release-on-github.yml@cacff86857024d7895e3bddfa24d4799ffa05039  # v2.3.9
+    uses: dceoy/gha-for-devops/.github/workflows/go-package-release-on-github.yml@7291301a87fac26da608dadb291031ffa9b4047e  # v2.4.0
     with:
       tag-name: ${{ inputs.tag-name }}
       create-new-tag: true
