@@ -465,6 +465,7 @@ func (a *App) runTokenCommand(command string) (oanda.Token, error) {
 	defer cancel()
 	// Trusted by design: the command comes only from the invoking user's or
 	// runtime's environment, never from repository content, and runs without a shell.
+	// bearer:disable go_gosec_injection_subproc_injection
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	c := exec.CommandContext(ctx, args[0], args[1:]...) // #nosec G204 -- trusted credential helper
 	c.Env = []string{}
