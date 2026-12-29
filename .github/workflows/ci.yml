@@ -24,7 +24,7 @@ jobs:
       contents: read
       pull-requests: write
       security-events: write
-    uses: dceoy/gha-for-devops/.github/workflows/go-package-lint-and-scan.yml@b7aa6e193a9e8f7661ca480b42a72466cebe94c3  # v2.6.0
+    uses: dceoy/gha-for-devops/.github/workflows/go-package-lint-and-scan.yml@5d6476a56801bf783d4d55ebdca1e45118b5ef46  # v2.7.1
     with:
       use-osv-scanner: true  # off by default since v2.5.0
       package-path: .
@@ -32,7 +32,7 @@ jobs:
   go-test:
     permissions:
       contents: read
-    uses: dceoy/gha-for-devops/.github/workflows/go-package-test.yml@b7aa6e193a9e8f7661ca480b42a72466cebe94c3  # v2.6.0
+    uses: dceoy/gha-for-devops/.github/workflows/go-package-test.yml@5d6476a56801bf783d4d55ebdca1e45118b5ef46  # v2.7.1
     with:
       working-directory: .
       go-version: stable
@@ -77,11 +77,11 @@ jobs:
       pull-requests: write
       security-events: write
       actions: read
-    uses: dceoy/gha-for-devops/.github/workflows/github-actions-lint-and-scan.yml@b7aa6e193a9e8f7661ca480b42a72466cebe94c3  # v2.6.0
+    uses: dceoy/gha-for-devops/.github/workflows/github-actions-lint-and-scan.yml@5d6476a56801bf783d4d55ebdca1e45118b5ef46  # v2.7.1
   markdown-lint:
     permissions:
       contents: read
-    uses: dceoy/gha-for-devops/.github/workflows/markdown-lint.yml@b7aa6e193a9e8f7661ca480b42a72466cebe94c3  # v2.6.0
+    uses: dceoy/gha-for-devops/.github/workflows/markdown-lint.yml@5d6476a56801bf783d4d55ebdca1e45118b5ef46  # v2.7.1
   dependabot-auto-merge:
     if: >
       github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
@@ -92,7 +92,7 @@ jobs:
       - macos-coverage
       - github-actions-lint-and-scan
       - markdown-lint
-    uses: dceoy/gha-for-devops/.github/workflows/dependabot-auto-merge.yml@b7aa6e193a9e8f7661ca480b42a72466cebe94c3  # v2.6.0
+    uses: dceoy/gha-for-devops/.github/workflows/dependabot-auto-merge.yml@5d6476a56801bf783d4d55ebdca1e45118b5ef46  # v2.7.1
     permissions:
       contents: write
       pull-requests: write
